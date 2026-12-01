@@ -46,6 +46,52 @@ at an acceptable cost, or whether it has to change.
    cache after the first access, so reading several files of one version,
    or the same file again, decompresses once.
 
+## Observed use (2026-12-01)
+
+An agent session working in a folder outside the collection needed the
+notes of three earlier pieces that antiq had archived, to repeat a task
+done there before. The user allowed unearthing them.
+
+What it needed: the Markdown files of each piece, about 25 files across the
+three. Not the data files or scripts beside them, and not the folders back
+in the collection.
+
+What it did:
+
+1. `antiq find <word> --archived --json` returned about 50 versions. Two
+   were wanted; the rest were unrelated fuzzy matches. The third piece does
+   not contain the word in its name, so it was missing. The agent fell back
+   to `ls .antiq/pieces | rg -i '<several words>'`.
+2. `ls` on each piece folder to get the archive file names, although `find
+   --json` already gives the stamp the name is built from.
+3. Unpacked each whole archive by hand outside the collection, into the
+   session's scratch directory: `zstd -dc <archive> | tar -x`, as the agent
+   skill describes for reading a version. The archives are a few tens of
+   MB compressed, a few seconds each. No checksum was checked.
+
+It ran neither `unearth` nor `fork`. `unearth` deletes the version, which
+nothing called for. `fork` writes a working copy below the collection root.
+That copy is a new live piece and goes idle again later, while the agent
+only wanted a throwaway copy elsewhere.
+
+What was missing:
+
+- A way to extract a subset (`*.md`, or one path such as `README.md`) to a
+  directory outside the collection, verified against the checksum. Reading
+  one file at a time with `tar -xOf` would have needed one decompression per
+  file.
+- `antiq grep 'README.md$' --archived --json` would have listed the
+  entry points of the three pieces, but the agent did not think of it. A
+  hint in `find`'s output, or a skill passage pointing from "read files of
+  a version" to `grep`, would have helped.
+- `find` ranked unrelated pieces next to the relevant ones and gave no score
+  to tell them apart.
+
+For this case option 1 is plenty fast. The archives are small, so the cost
+is in the steps around the read, not the decompression. This supports a
+command that takes several paths or a glob and writes into a directory,
+which several of the open questions below lean towards.
+
 ## Open questions
 
 - Is option 1 fast enough on the real archives to make the format question
