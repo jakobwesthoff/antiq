@@ -111,7 +111,7 @@ pub fn resolve_version(
 pub fn local_text(stamp: &Stamp, zone: &TimeZone) -> String {
     stamp
         .time()
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .strftime("%Y-%m-%d %H:%M:%S")
         .to_string()
 }
@@ -149,7 +149,7 @@ pub fn local_labels(stamps: &[Stamp], zone: &TimeZone) -> Vec<String> {
 fn offset_text(stamp: &Stamp, zone: &TimeZone) -> String {
     stamp
         .time()
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .strftime("%:z")
         .to_string()
 }

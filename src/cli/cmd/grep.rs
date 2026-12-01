@@ -230,7 +230,7 @@ fn version_labels(hits: &PieceHits, zone: &TimeZone) -> HashMap<Stamp, String> {
         .map(|stamp| {
             stamp
                 .time()
-                .to_zoned(zone.clone())
+                .to_zoned_datetime(zone.clone())
                 .strftime("%Y-%m-%d")
                 .to_string()
         })

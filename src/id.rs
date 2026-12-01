@@ -81,7 +81,9 @@ pub struct RandomIds;
 
 impl IdSource for RandomIds {
     fn mint(&self, time: Timestamp) -> ObjectId {
-        ObjectId(Ulid::from_datetime(SystemTime::from(time)))
+        let time = SystemTime::try_from(time)
+            .expect("the SystemTime of macOS and Linux holds every Timestamp");
+        ObjectId(Ulid::from_datetime(time))
     }
 }
 

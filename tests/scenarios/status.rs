@@ -87,7 +87,9 @@ fn status_shows_every_state_and_notes_what_needs_a_look() {
                 jiff::Timestamp::from_second(world.collection().clock().days_ago(-10))
                     .expect("the time is representable");
             let future = future_time
-                .to_zoned(jiff::tz::TimeZone::get("Pacific/Auckland").expect("a known zone"))
+                .to_zoned_datetime(
+                    jiff::tz::TimeZone::get("Pacific/Auckland").expect("a known zone"),
+                )
                 .strftime("%Y-%m-%d")
                 .to_string();
 

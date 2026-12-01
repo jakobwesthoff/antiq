@@ -48,7 +48,7 @@ impl Stamp {
     pub fn at(time: Timestamp) -> Result<Stamp, VersionsError> {
         let second = Timestamp::from_second(time.as_second())
             .expect("a whole second of a valid timestamp is valid");
-        if !(FIRST..=LAST).contains(&second.to_zoned(TimeZone::UTC).datetime()) {
+        if !(FIRST..=LAST).contains(&second.to_zoned_datetime(TimeZone::UTC).datetime()) {
             return Err(VersionsError::InvalidStamp(time.to_string()));
         }
         Ok(Stamp {
@@ -118,7 +118,7 @@ fn read(text: &str) -> Option<Stamp> {
     if !(FIRST..=LAST).contains(&civil) {
         return None;
     }
-    let second = civil.to_zoned(TimeZone::UTC).ok()?.timestamp();
+    let second = civil.to_zoned_datetime(TimeZone::UTC).ok()?.timestamp();
 
     let counter = match rest {
         [] => None,
@@ -139,7 +139,7 @@ fn read(text: &str) -> Option<Stamp> {
 
 impl fmt::Display for Stamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let civil = self.second.to_zoned(TimeZone::UTC).datetime();
+        let civil = self.second.to_zoned_datetime(TimeZone::UTC).datetime();
         write!(
             f,
             "{:04}-{:02}-{:02}T{:02}{:02}{:02}",

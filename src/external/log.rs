@@ -330,7 +330,7 @@ impl RunLog {
         state.write_line(
             &format!(
                 "\n# command: {command_line}\n# started: {}",
-                jiff::Zoned::now()
+                jiff::ZonedDateTime::now()
             ),
             true,
         );
@@ -414,7 +414,7 @@ fn create(target: &Target) -> io::Result<(File, PathBuf)> {
         .create(&directory)?;
     let stamp = target
         .now
-        .to_zoned(TimeZone::system())
+        .to_zoned_datetime(TimeZone::system())
         .strftime("%Y-%m-%dT%H-%M-%S")
         .to_string();
     let mut attempt = 1u32;

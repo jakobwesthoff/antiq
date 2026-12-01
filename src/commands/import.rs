@@ -825,7 +825,7 @@ pub(crate) fn parse_time(text: &str, zone: &TimeZone) -> Result<Timestamp, Impor
     }
     let civil = DateTime::strptime("%Y-%m-%d %H:%M:%S", text)
         .map_err(|_| refuse("a local time is written like 2026-11-04 10:02:11"))?;
-    zone.to_ambiguous_zoned(civil)
+    zone.to_ambiguous_zoned_datetime(civil)
         .unambiguous()
         .map(|zoned| zoned.timestamp())
         .map_err(|_| refuse("daylight saving time repeats or skips that local time"))

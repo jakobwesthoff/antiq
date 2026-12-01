@@ -426,7 +426,10 @@ fn findings(report: &StatusReport, zone: &TimeZone, directory: Option<&Path>) ->
     let future = future
         .into_iter()
         .map(|found| {
-            let date = found.time.to_zoned(zone.clone()).strftime("%Y-%m-%d");
+            let date = found
+                .time
+                .to_zoned_datetime(zone.clone())
+                .strftime("%Y-%m-%d");
             format!("{} ({date})", shown(&found.path))
         })
         .collect();

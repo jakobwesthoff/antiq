@@ -2690,7 +2690,7 @@ mod tests {
                     .write(true)
                     .open(&self.piece)
                     .expect("the file opens")
-                    .set_modified(std::time::SystemTime::from(now()))
+                    .set_modified(std::time::SystemTime::try_from(now()).expect("now fits"))
                     .expect("the time is set");
             }
             &RealFs
