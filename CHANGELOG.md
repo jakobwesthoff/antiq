@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-01
+
+### Fixed
+
+- The help wraps to the width of the terminal, at most 100 columns. Long
+  lines, such as those of `push --help`, used to run past the edge of a
+  narrow terminal.
+- The usage line of `extract --help` names the piece and the globs first,
+  and the help of the globs says in full that none selects every file.
+
+### Changed
+
+- The dependencies are updated to their newest versions, among them jiff
+  1.0 and the libzstd 1.6.0 that zstd-sys bundles.
+
 ## [1.10.0] - 2026-12-01
 
 ### Added
@@ -329,7 +344,8 @@ target.
   terminal with 24-bit colour, and the plain version in a pipe
 - macOS and Linux
 
-[Unreleased]: https://github.com/jakobwesthoff/antiq/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/jakobwesthoff/antiq/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/jakobwesthoff/antiq/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/jakobwesthoff/antiq/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/jakobwesthoff/antiq/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/jakobwesthoff/antiq/compare/v1.7.1...v1.8.0
