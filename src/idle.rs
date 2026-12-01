@@ -206,10 +206,10 @@ mod tests {
     use super::*;
     use crate::rules::PieceRules;
     use crate::select::Rules;
+    use crate::testing::times::{set_mtime, set_symlink_mtime};
     use crate::testing::tree::Tree;
     use crate::tree::{EntryKind, TreeEntry};
     use crate::walk::walk_piece;
-    use filetime::FileTime;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
@@ -469,8 +469,7 @@ mod tests {
         let mut tree = Tree::new();
         file(&mut tree, "sub/old", -100 * DAY);
         let directory = tree.path("piece/sub");
-        filetime::set_file_mtime(&directory, FileTime::from_unix_time(NOW - DAY, 0))
-            .expect("the directory time is set");
+        set_mtime(&directory, NOW - DAY).expect("the directory time is set");
 
         assert_eq!(run(&tree), idle(-100 * DAY));
     }
@@ -480,8 +479,7 @@ mod tests {
         let mut tree = Tree::new();
         file(&mut tree, "old", -100 * DAY);
         let link = tree.symlink("piece/link", "old");
-        let time = FileTime::from_unix_time(NOW - DAY, 0);
-        filetime::set_symlink_file_times(&link, time, time).expect("the link time is set");
+        set_symlink_mtime(&link, NOW - DAY).expect("the link time is set");
 
         assert_eq!(run(&tree), idle(-100 * DAY));
     }
@@ -1121,8 +1119,7 @@ mod tests {
         let name = std::ffi::OsStr::from_bytes(b"\xff.log");
         let odd = tree.path("piece").join(name);
         fs::write(&odd, "x").expect("the file is written");
-        filetime::set_file_mtime(&odd, FileTime::from_unix_time(NOW - DAY, 0))
-            .expect("the time is set");
+        set_mtime(&odd, NOW - DAY).expect("the time is set");
 
         assert_eq!(run_ruled(&tree, &[]).expect("checks"), idle(-100 * DAY));
     }

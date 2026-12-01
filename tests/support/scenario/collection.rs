@@ -5,8 +5,8 @@
 //! Collections for scenarios: a collection root with its `.antiq/` layout,
 //! a config and pieces whose files have chosen ages.
 
+use crate::support::times::{set_mtime, set_symlink_mtime};
 use crate::support::tree::{COLLECTION_ID, Tree};
-use filetime::FileTime;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -159,8 +159,7 @@ impl PieceBuilder {
         tree.dir(piece);
         let aged = |relative: &str, content: &[u8], days: i64, tree: &mut Tree| {
             let path = tree.file(&format!("{piece}/{relative}"), content);
-            filetime::set_file_mtime(&path, FileTime::from_unix_time(clock.days_ago(days), 0))
-                .expect("the time can be set");
+            set_mtime(&path, clock.days_ago(days)).expect("the time can be set");
         };
         for entry in &self.entries {
             match entry {
@@ -177,12 +176,8 @@ impl PieceBuilder {
                     // A symlink keeps the time it was created at unless set,
                     // and the archive stores it, so two builds a second apart
                     // would pack different bytes.
-                    filetime::set_symlink_file_times(
-                        &path,
-                        FileTime::from_unix_time(clock.days_ago(self.age), 0),
-                        FileTime::from_unix_time(clock.days_ago(self.age), 0),
-                    )
-                    .expect("the time can be set");
+                    set_symlink_mtime(&path, clock.days_ago(self.age))
+                        .expect("the time can be set");
                 }
                 Entry::HardLink { existing, relative } => {
                     tree.hard_link(
@@ -421,7 +416,7 @@ impl Collection {
 
 /// Gives `root` and every directory below it the clock's directory time.
 pub(super) fn settle_directories(root: &Path, clock: &Clock) {
-    fn walk(dir: &Path, time: FileTime) {
+    fn walk(dir: &Path, time: i64) {
         for item in fs::read_dir(dir).expect("the directory lists") {
             let path = item.expect("an entry").path();
             let is_dir = fs::symlink_metadata(&path)
@@ -431,9 +426,9 @@ pub(super) fn settle_directories(root: &Path, clock: &Clock) {
                 walk(&path, time);
             }
         }
-        filetime::set_file_mtime(dir, time).expect("the time can be set");
+        set_mtime(dir, time).expect("the time can be set");
     }
-    walk(root, FileTime::from_unix_time(clock.dir_time(), 0));
+    walk(root, clock.dir_time());
 }
 
 impl Collection {

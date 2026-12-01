@@ -499,6 +499,7 @@ fn number_in_second(name: &str) -> u32 {
 pub(crate) mod tests {
     use super::*;
     use crate::id::ObjectId;
+    use crate::testing::times::set_mtime;
     use std::os::unix::fs::PermissionsExt;
 
     /// The ID of the collection a test path stands for: two for the folders
@@ -689,11 +690,7 @@ pub(crate) mod tests {
         for index in 0..KEPT {
             let path = write_once(&logs, Path::new("/nonexistent/ours"));
             // Past times, so that the next real log is the newest.
-            filetime::set_file_mtime(
-                &path,
-                filetime::FileTime::from_unix_time(1_600_000_000 + index as i64, 0),
-            )
-            .expect("settable");
+            set_mtime(&path, 1_600_000_000 + index as i64).expect("settable");
             ours.push(path);
         }
         assert!(ours.iter().all(|path| path.exists()));
@@ -718,8 +715,7 @@ pub(crate) mod tests {
     }
 
     fn age(path: &Path, seconds: i64) {
-        filetime::set_file_mtime(path, filetime::FileTime::from_unix_time(seconds, 0))
-            .expect("settable");
+        set_mtime(path, seconds).expect("settable");
     }
 
     #[test]

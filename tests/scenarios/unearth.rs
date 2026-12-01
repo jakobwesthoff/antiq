@@ -176,8 +176,8 @@ impl Likeness {
 #[cfg(test)]
 mod likeness {
     use super::*;
+    use crate::support::times::set_mtime;
     use crate::support::tree::Tree;
-    use filetime::FileTime;
 
     /// A folder with a file, its hard link, a symlink and a directory.
     fn folder() -> Tree {
@@ -214,11 +214,7 @@ mod likeness {
     #[test]
     fn a_changed_modification_time_is_a_difference() {
         let found = compare(|tree| {
-            filetime::set_file_mtime(
-                tree.path("a/one.txt"),
-                FileTime::from_unix_time(1_700_000_001, 0),
-            )
-            .expect("the time is set");
+            set_mtime(tree.path("a/one.txt"), 1_700_000_001).expect("the time is set");
         });
         assert!(!found.is_empty());
     }
@@ -229,8 +225,7 @@ mod likeness {
             let link = tree.path("a/uno.txt");
             fs::remove_file(&link).expect("the link goes");
             fs::copy(tree.path("a/one.txt"), &link).expect("the copy is made");
-            filetime::set_file_mtime(&link, FileTime::from_unix_time(1_700_000_000, 0))
-                .expect("the time is set");
+            set_mtime(&link, 1_700_000_000).expect("the time is set");
         });
         assert!(
             found.iter().any(|line| line.contains("hard link")),

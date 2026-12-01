@@ -696,6 +696,7 @@ fn output_must_end_in_a_newline_and_be_an_object() {
 // =========================================================
 
 use crate::support::scenario::state::{Entry, State};
+use crate::support::times::set_mtime;
 use std::path::Path;
 
 fn text_of(state: &State, path: &str) -> String {
@@ -727,11 +728,7 @@ fn a_raw_state_sees_modes_times_and_dangling_links() {
         Some(&Entry::Link("missing".to_string()))
     );
     assert!(before.diff(&State::raw(&collection.root())).is_none());
-    filetime::set_file_mtime(
-        collection.path("a/f"),
-        filetime::FileTime::from_unix_time(clock.days_ago(1), 0),
-    )
-    .expect("the time can be set");
+    set_mtime(collection.path("a/f"), clock.days_ago(1)).expect("the time can be set");
     let diff = before
         .diff(&State::raw(&collection.root()))
         .expect("the time changed");

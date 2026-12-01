@@ -903,9 +903,9 @@ mod tests {
     use super::*;
     use crate::rules::PieceRules;
     use crate::testing::package::{RawMember, compress, on_disk, pack_piece, raw_tar};
+    use crate::testing::times::set_mtime;
     use crate::testing::tree::Tree;
     use crate::tree::Problem;
-    use filetime::FileTime;
 
     fn path(text: &str) -> RelPath {
         RelPath::parse(text).expect("valid path")
@@ -956,8 +956,7 @@ mod tests {
         let listing = packed(&tree);
         let file = tree.path("proj/notes.txt");
         std::fs::write(&file, "HELLO").expect("the file is written");
-        filetime::set_file_mtime(&file, FileTime::from_unix_time(1_000_000_001, 0))
-            .expect("the time is set");
+        set_mtime(&file, 1_000_000_001).expect("the time is set");
         assert_eq!(
             compare(&tree, &listing),
             [changed("notes.txt", &[Field::Content])]
@@ -990,11 +989,7 @@ mod tests {
     fn a_changed_modification_time_differs_in_mtime() {
         let tree = mixed();
         let listing = packed(&tree);
-        filetime::set_file_mtime(
-            tree.path("proj/notes.txt"),
-            FileTime::from_unix_time(1_000_000_002, 0),
-        )
-        .expect("the time is set");
+        set_mtime(tree.path("proj/notes.txt"), 1_000_000_002).expect("the time is set");
         assert_eq!(
             compare(&tree, &listing),
             [changed("notes.txt", &[Field::Mtime])]
@@ -1050,8 +1045,7 @@ mod tests {
         let listing = packed(&tree);
         let file = tree.path("proj/notes.txt");
         std::fs::write(&file, "hello world").expect("the file is written");
-        filetime::set_file_mtime(&file, FileTime::from_unix_time(1_000_000_001, 0))
-            .expect("the time is set");
+        set_mtime(&file, 1_000_000_001).expect("the time is set");
         assert_eq!(
             compare(&tree, &listing),
             [changed("notes.txt", &[Field::Size, Field::Content])]
@@ -1074,11 +1068,7 @@ mod tests {
     fn a_newer_directory_time_does_not_count() {
         let tree = mixed();
         let listing = packed(&tree);
-        filetime::set_file_mtime(
-            tree.path("proj/src"),
-            FileTime::from_unix_time(2_000_000_000, 0),
-        )
-        .expect("the time is set");
+        set_mtime(tree.path("proj/src"), 2_000_000_000).expect("the time is set");
         assert_eq!(compare(&tree, &listing), []);
     }
 
@@ -1455,11 +1445,7 @@ mod tests {
     #[test]
     fn the_strict_verify_reports_a_file_touched_after_its_read() {
         let differences = verify_changing((Stage::AfterRead, "src/main.rs"), |tree| {
-            filetime::set_file_mtime(
-                tree.path("proj/src/main.rs"),
-                FileTime::from_unix_time(1_000_000_009, 0),
-            )
-            .expect("the time is set");
+            set_mtime(tree.path("proj/src/main.rs"), 1_000_000_009).expect("the time is set");
         });
         assert_eq!(
             differences,
@@ -1901,11 +1887,7 @@ mod tests {
         let tree = mixed();
         let listing = packed(&tree);
         let compared = compare_changing(&tree, &listing, (Stage::AfterRead, "notes.txt"), |t| {
-            filetime::set_file_mtime(
-                t.path("proj/notes.txt"),
-                FileTime::from_unix_time(1_000_000_009, 0),
-            )
-            .expect("the time is set");
+            set_mtime(t.path("proj/notes.txt"), 1_000_000_009).expect("the time is set");
         })
         .expect("runs");
         only_changed_while_read(compared, "notes.txt");
@@ -2003,8 +1985,7 @@ mod tests {
         let packaged = pack_piece(&tree, "proj");
         let file = tree.path("proj/notes.txt");
         std::fs::write(&file, "HELLO").expect("the file is written");
-        filetime::set_file_mtime(&file, FileTime::from_unix_time(1_000_000_001, 0))
-            .expect("the time is set");
+        set_mtime(&file, 1_000_000_001).expect("the time is set");
         assert_eq!(
             differences(&tree, &packaged.bytes),
             [changed("notes.txt", &[Field::Content])]
@@ -2068,11 +2049,7 @@ mod tests {
     fn a_changed_file_time_is_reported() {
         let tree = mixed();
         let packaged = pack_piece(&tree, "proj");
-        filetime::set_file_mtime(
-            tree.path("proj/notes.txt"),
-            FileTime::from_unix_time(1_000_000_005, 0),
-        )
-        .expect("the time is set");
+        set_mtime(tree.path("proj/notes.txt"), 1_000_000_005).expect("the time is set");
         assert_eq!(
             differences(&tree, &packaged.bytes),
             [changed("notes.txt", &[Field::Mtime])]
@@ -2093,11 +2070,7 @@ mod tests {
         let tree = mixed();
         let packaged = pack_piece(&tree, "proj");
         for directory in ["proj", "proj/src", "proj/empty"] {
-            filetime::set_file_mtime(
-                tree.path(directory),
-                FileTime::from_unix_time(2_000_000_000, 0),
-            )
-            .expect("the time is set");
+            set_mtime(tree.path(directory), 2_000_000_000).expect("the time is set");
         }
         verify(&tree, &packaged.bytes).expect("directory times do not count");
     }
@@ -2260,11 +2233,7 @@ mod tests {
     fn a_staged_top_directory_time_is_compared() {
         let tree = mixed();
         let packaged = pack_piece(&tree, "proj");
-        filetime::set_file_mtime(
-            tree.path("proj"),
-            FileTime::from_unix_time(2_000_000_000, 0),
-        )
-        .expect("the time is set");
+        set_mtime(tree.path("proj"), 2_000_000_000).expect("the time is set");
         let error = verify_with(&tree, &packaged.bytes, &staged()).expect_err("differs");
         assert!(
             matches!(&error, PackError::Differs(found) if found
@@ -2277,11 +2246,7 @@ mod tests {
     fn a_staged_directory_time_is_compared() {
         let tree = mixed();
         let packaged = pack_piece(&tree, "proj");
-        filetime::set_file_mtime(
-            tree.path("proj/src"),
-            FileTime::from_unix_time(2_000_000_000, 0),
-        )
-        .expect("the time is set");
+        set_mtime(tree.path("proj/src"), 2_000_000_000).expect("the time is set");
         let error = verify_with(&tree, &packaged.bytes, &staged()).expect_err("differs");
         assert!(
             matches!(&error, PackError::Differs(found)
@@ -2311,11 +2276,7 @@ mod tests {
         let mut tree = Tree::new();
         tree.file_with("proj/a/f", "x", 0o644, 1_000_000_000);
         for directory in ["proj/a", "proj"] {
-            filetime::set_file_mtime(
-                tree.path(directory),
-                FileTime::from_unix_time(1_000_000_000, 0),
-            )
-            .expect("the time is set");
+            set_mtime(tree.path(directory), 1_000_000_000).expect("the time is set");
         }
         let locked = tree.path("proj/a");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode))
@@ -2391,11 +2352,7 @@ mod tests {
         let mut tree = Tree::new();
         tree.file_with("proj/a/b/f", "x", 0o644, 1_000_000_000);
         for directory in ["proj/a/b", "proj/a", "proj"] {
-            filetime::set_file_mtime(
-                tree.path(directory),
-                FileTime::from_unix_time(1_000_000_000, 0),
-            )
-            .expect("the time is set");
+            set_mtime(tree.path(directory), 1_000_000_000).expect("the time is set");
         }
         let (outer, inner) = (tree.path("proj/a"), tree.path("proj/a/b"));
         let _unlock = Unlock(vec![outer.clone(), inner.clone()]);
@@ -2451,11 +2408,7 @@ mod tests {
         let mut open = Tree::new();
         open.file_with("proj/a/f", "x", 0o644, 1_000_000_000);
         for directory in ["proj/a", "proj"] {
-            filetime::set_file_mtime(
-                open.path(directory),
-                FileTime::from_unix_time(1_000_000_000, 0),
-            )
-            .expect("the time is set");
+            set_mtime(open.path(directory), 1_000_000_000).expect("the time is set");
         }
         let mut listing = packed(&open);
         for line in &mut listing {
@@ -2512,11 +2465,7 @@ mod tests {
     fn a_staged_directory_time_is_compared_with_the_listing() {
         let tree = mixed();
         let listing = packed(&tree);
-        filetime::set_file_mtime(
-            tree.path("proj/src"),
-            FileTime::from_unix_time(2_000_000_000, 0),
-        )
-        .expect("the time is set");
+        set_mtime(tree.path("proj/src"), 2_000_000_000).expect("the time is set");
         let compared = compare_staged(&tree, &listing);
         assert_eq!(compared.differences(), [changed("src", &[Field::Mtime])]);
     }

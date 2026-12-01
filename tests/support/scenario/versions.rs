@@ -14,8 +14,8 @@
 use super::collection::{
     Clock, Collection, PieceBuilder, StoredFiles, restored_line, settle_directories,
 };
+use crate::support::times::set_mtime;
 use crate::support::tree::Tree;
-use filetime::FileTime;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
@@ -263,7 +263,7 @@ impl Collection {
     /// `.antiq-restored` marker is rewritten with that time and the version
     /// it names.
     pub fn set_age(&self, piece: &str, days: i64) {
-        let time = FileTime::from_unix_time(self.clock().days_ago(days), 0);
+        let time = self.clock().days_ago(days);
         let root = self.path(piece);
         let marker = root.join(".antiq-restored");
         if let Ok(text) = fs::read_to_string(&marker) {
@@ -271,14 +271,14 @@ impl Collection {
             fs::write(&marker, restored_line(self.clock(), days, version))
                 .expect("the marker is rewritten");
         }
-        fn walk(dir: &Path, time: FileTime) {
+        fn walk(dir: &Path, time: i64) {
             for item in fs::read_dir(dir).expect("the directory lists") {
                 let path = item.expect("an entry").path();
                 let metadata = fs::symlink_metadata(&path).expect("the entry has metadata");
                 if metadata.is_dir() {
                     walk(&path, time);
                 } else if metadata.is_file() {
-                    filetime::set_file_mtime(&path, time).expect("the time can be set");
+                    set_mtime(&path, time).expect("the time can be set");
                 }
             }
         }

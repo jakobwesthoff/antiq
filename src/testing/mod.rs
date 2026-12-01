@@ -28,6 +28,14 @@ pub mod versions;
 #[path = "../../tests/support/fake_rsync.rs"]
 pub mod fake_rsync;
 
+// The integration tests include the same file and use a part of it.
+#[allow(
+    dead_code,
+    reason = "shared with the integration tests, which use a part"
+)]
+#[path = "../../tests/support/times.rs"]
+pub mod times;
+
 pub mod package;
 mod pool;
 pub mod recording;

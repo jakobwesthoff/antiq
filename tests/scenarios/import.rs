@@ -593,7 +593,7 @@ fn import_refuses_what_the_spec_names_and_changes_nothing() {
 #[cfg(test)]
 mod entries {
     use super::*;
-    use filetime::FileTime;
+    use crate::support::times::set_mtime;
 
     /// A folder with a file, its hard link and a symlink.
     fn folder() -> Tree {
@@ -619,11 +619,7 @@ mod entries {
     #[test]
     fn a_changed_modification_time_is_a_difference() {
         assert!(differs(|tree| {
-            filetime::set_file_mtime(
-                tree.path("a/one.txt"),
-                FileTime::from_unix_time(1_700_000_001, 0),
-            )
-            .expect("the time is set");
+            set_mtime(tree.path("a/one.txt"), 1_700_000_001).expect("the time is set");
         }));
     }
 
@@ -633,8 +629,7 @@ mod entries {
             let link = tree.path("a/uno.txt");
             fs::remove_file(&link).expect("the link goes");
             fs::write(&link, "one").expect("the copy is written");
-            filetime::set_file_mtime(&link, FileTime::from_unix_time(1_700_000_000, 0))
-                .expect("the time is set");
+            set_mtime(&link, 1_700_000_000).expect("the time is set");
         }));
     }
 

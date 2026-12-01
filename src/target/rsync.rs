@@ -1752,8 +1752,8 @@ mod tests {
         let incoming = dir.path().join("incoming");
         put(&outgoing, ".antiq-target", "{\"format\":1}\n");
         fs::create_dir(&incoming).expect("the directory is new");
-        let long_ago = filetime::FileTime::from_unix_time(1_000_000_000, 0);
-        filetime::set_file_mtime(outgoing.join(".antiq-target"), long_ago).expect("ours");
+        crate::testing::times::set_mtime(outgoing.join(".antiq-target"), 1_000_000_000)
+            .expect("ours");
         let url = TargetUrl::Path {
             root: target.clone(),
         };

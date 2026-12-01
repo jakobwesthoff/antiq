@@ -419,6 +419,7 @@ mod tests {
 mod pack_tests {
     use super::*;
     use crate::testing::deep_path;
+    use crate::testing::times::set_mtime;
     use crate::testing::tree::Tree;
     use crate::tree::PieceTree;
     use hashing::HashingReader;
@@ -641,8 +642,7 @@ mod pack_tests {
         let (first, _) = pack(&tree, "proj");
         let (second, _) = pack(&tree, "proj");
         assert_eq!(first, second);
-        filetime::set_file_mtime(&file, filetime::FileTime::from_unix_time(1_000_000_001, 0))
-            .expect("the time can be set");
+        set_mtime(&file, 1_000_000_001).expect("the time can be set");
         let (touched, _) = pack(&tree, "proj");
         assert_ne!(first, touched);
     }
@@ -662,8 +662,7 @@ mod pack_tests {
     fn a_1969_modification_time_is_stored_as_zero_and_reported() {
         let mut tree = Tree::new();
         let path = tree.file("old", "x");
-        filetime::set_file_mtime(&path, filetime::FileTime::from_unix_time(-5, 0))
-            .expect("a time before 1970 can be set");
+        set_mtime(&path, -5).expect("a time before 1970 can be set");
         let (_, packed) = pack(&tree, "proj");
         assert_eq!(packed.listing[0].mtime, 0);
         let notes: Vec<_> = packed.notes.iter().map(PackNote::to_string).collect();

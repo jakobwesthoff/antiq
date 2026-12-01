@@ -8,7 +8,7 @@
 //! `support::tree`, the library tests through `testing::tree`. It uses
 //! only the standard library and the dev dependencies.
 
-use filetime::FileTime;
+use super::times::set_mtime;
 use std::collections::BTreeMap;
 use std::fs::{self, File, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -68,8 +68,7 @@ impl Tree {
     ) -> PathBuf {
         let path = self.file(relative, content);
         fs::set_permissions(&path, Permissions::from_mode(mode)).expect("the mode can be set");
-        filetime::set_file_mtime(&path, FileTime::from_unix_time(mtime_seconds, 0))
-            .expect("the time can be set");
+        set_mtime(&path, mtime_seconds).expect("the time can be set");
         path
     }
 

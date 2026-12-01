@@ -17,6 +17,11 @@ pub mod ssh_shim;
     dead_code,
     reason = "shared with the unit tests through `#[path]`, which use the rest"
 )]
+pub mod times;
+#[allow(
+    dead_code,
+    reason = "shared with the unit tests through `#[path]`, which use the rest"
+)]
 pub mod tree;
 #[allow(
     dead_code,

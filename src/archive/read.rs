@@ -262,6 +262,7 @@ fn finish_stream(mut rest: impl io::Read) -> Result<(), PackError> {
 mod tests {
     use super::*;
     use crate::testing::package::{RawMember, compress, on_disk, pack_piece, raw_tar};
+    use crate::testing::times::set_mtime;
     use crate::testing::tree::Tree;
 
     /// A piece with every kind of member and a 1969 file.
@@ -273,8 +274,7 @@ mod tests {
         tree.hard_link("proj/notes.txt", "proj/src/notes-copy.txt");
         tree.dir("proj/empty");
         let old = tree.file("proj/old", "x");
-        filetime::set_file_mtime(&old, filetime::FileTime::from_unix_time(-5, 0))
-            .expect("a time before 1970 can be set");
+        set_mtime(&old, -5).expect("a time before 1970 can be set");
         tree
     }
 
