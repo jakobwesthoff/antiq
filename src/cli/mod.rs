@@ -63,6 +63,8 @@ pub enum Command {
     Unearth(UnearthArgs),
     /// Extract a working copy of a version
     Fork(ForkArgs),
+    /// Copy chosen files of a version out of the collection, or one to stdout
+    Extract(ExtractArgs),
     /// Delete a version, or all of them
     Forget(ForgetArgs),
     /// Repair a damaged version
@@ -95,6 +97,7 @@ impl Command {
             Command::Archive(_) => "archive",
             Command::Unearth(_) => "unearth",
             Command::Fork(_) => "fork",
+            Command::Extract(_) => "extract",
             Command::Forget(_) => "forget",
             Command::Rebuild(_) => "rebuild",
             Command::Import(_) => "import",
@@ -152,6 +155,30 @@ pub struct ForkArgs {
     /// Print the plan and change nothing
     #[arg(short = 'n', long)]
     pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+#[command(group(clap::ArgGroup::new("output").required(true).args(["to", "stdout"])))]
+pub struct ExtractArgs {
+    /// Path or search word of the piece
+    pub piece: OsString,
+    /// Gitignore lines below the piece that select the files; all files without any
+    pub globs: Vec<String>,
+    /// Version to extract from
+    #[arg(long, value_name = "VERSION")]
+    pub version: Option<String>,
+    /// File of literal paths below the piece, one per line; `-` reads stdin
+    #[arg(long, value_name = "FILE")]
+    pub from_literal: Option<PathBuf>,
+    /// The literal paths are separated by NUL bytes
+    #[arg(long, requires = "from_literal")]
+    pub null: bool,
+    /// New folder outside the collection to copy the files into
+    #[arg(long, value_name = "DIR")]
+    pub to: Option<OsString>,
+    /// Write the one selected file to stdout
+    #[arg(long)]
+    pub stdout: bool,
 }
 
 #[derive(Debug, Args)]
@@ -369,6 +396,7 @@ fn dispatch(cli: &Cli, out: &mut Output) -> anyhow::Result<u8> {
         Command::Archive(args) => cmd::archive::run(&ctx, args, out),
         Command::Unearth(args) => cmd::unearth::run(&ctx, args, out),
         Command::Fork(args) => cmd::fork::run(&ctx, args, out),
+        Command::Extract(args) => cmd::extract::run(&ctx, args, out),
         Command::Forget(args) => cmd::forget::run(&ctx, args, out),
         Command::Rebuild(args) => cmd::rebuild::run(&ctx, args, out),
         Command::Import(args) => cmd::import::run(&ctx, args, out),

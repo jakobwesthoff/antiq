@@ -1,6 +1,6 @@
 ---
 name: antiq
-description: Find, inspect and bring back folders that antiq archived, and run antiq's commands (archive, unearth, fork, forget, import, pin, push, init) for the user. Use when a task concerns a folder that may have been archived by antiq, a directory that holds `.antiq/`, a folder that holds `.antiq-pin`, `.antiq-restored` or `.antiqignore`, or when the user asks to archive, unearth, find or mirror folders with antiq. Read-only commands (`status`, `find`, `grep`) and dry runs (`-n`) are fine on your own; every other command only on the user's explicit request.
+description: Find, inspect and bring back folders that antiq archived, and run antiq's commands (archive, unearth, fork, extract, forget, import, pin, push, init) for the user. Use when a task concerns a folder that may have been archived by antiq, a directory that holds `.antiq/`, a folder that holds `.antiq-pin`, `.antiq-restored` or `.antiqignore`, or when the user asks to archive, unearth, find or mirror folders with antiq. Read-only commands (`status`, `find`, `grep`) and dry runs (`-n`) are fine on your own; every other command only on the user's explicit request.
 metadata:
   antiq-version: "1.9.0"
 ---
@@ -60,6 +60,9 @@ directory>`, without the `/antiq`.
 On your own, when the task concerns archived folders:
 
 - `status`, `find`, `grep` and `skill`: they only read and take no lock.
+- `extract` with `--stdout`, or with `--to` a new folder of your own
+  outside the collection: it keeps the version and writes nothing into
+  the collection. It takes the lock while it runs.
 - any command with `-n` (`--dry-run`): it prints the plan and changes
   nothing in the collection or on the target (but see `lock_held` below).
   `push -n` still connects to the target and writes a run log, which
@@ -78,6 +81,7 @@ and pass `<dir>` as an absolute path.
 | `archive <piece>` | archives that piece even if it is not due; a pinned, empty or otherwise refused piece is not archived: exit 1, reasons in `refused`, no `error` key |
 | `unearth <piece>` | brings the folder back and **deletes the version** it came from |
 | `fork <piece> [--name <path>]` | extracts a copy and keeps the version |
+| `extract <piece> [<glob>...] (--to <dir> \| --stdout)` | copies chosen files out of the collection, or one to stdout, and keeps the version |
 | `forget <piece> <version>` | **deletes a version for good**; `--all-versions --force` deletes all of them |
 | `import <folder> [--as <path>]` | packs a folder from elsewhere as a version and leaves the folder in place |
 | `pin <piece>`, `unpin <piece>` | creates or removes `.antiq-pin`; a pinned piece is never archived |
@@ -247,14 +251,25 @@ where each file has `path`, `live` and the stamps of the `versions` that hold
 it. `--archived` searches the archives only and `--live` the live pieces
 only. Use it when the user remembers a file but not the folder.
 
-To read a file of a version without changing anything, read the archive
-itself. It is the file in `.antiq/pieces/<piece path>/` whose name ends
-in `--<stamp>.tar.zst`, with the full `stamp` from `find --json`. Its
-members start with one top folder, named after the folder that was
-packed (for an imported version, the source folder). `zstd -dc <archive>
-| tar -tf - | head -n 1` names it; then `zstd -dc <archive> | tar -xOf -
-<top>/<path>` prints one file. Reading there is fine, writing is not.
-Use `fork` only when the user wants the folder back as a working copy.
+To read files of a version without changing it, use `extract`. Find the
+paths first with `grep --archived --json`, such as `antiq grep
+'README.md$' --archived --json`, then:
+
+- `antiq extract <piece> <path> --version <stamp> --stdout` prints one
+  file. A glob that selects more than one file is refused.
+- `antiq extract <piece> [<glob>...] --version <stamp> --to <dir> --json`
+  copies the selected files into `<dir>`, a new folder outside the
+  collection, such as one in your scratch directory. Each file keeps its
+  path below the piece. The globs are gitignore lines: `*.md` matches at
+  any depth, `docs/` every folder named `docs`. Without a glob the whole
+  version is copied. `files` in the result lists what was written.
+- `--from-literal <file>` (`-` for stdin) takes the paths `grep --json`
+  printed, one per line, as they are; a glob would read `[` or `*` in a
+  name as a pattern. Add `--null` for NUL-separated paths.
+
+Every file is checked against the listing. A version without a listing
+that reads is refused. Do not unpack an archive by hand. Use `fork` only
+when the user wants the folder back as a working copy in the collection.
 
 ## Naming pieces and versions
 
@@ -303,8 +318,10 @@ matches several versions, or none, is an error of kind `other` (code
   `unearth` and `fork` refuse a destination that already exists. `fork
   --name <path>` writes the copy to another path below the collection
   root that the patterns select; a path outside the collection is
-  refused. For files outside the collection, read them from the archive
-  (above), or ask the user.
+  refused. For files outside the collection, use `extract --to` (above).
+- **"I need some files of X."** `antiq grep '<file name>' --archived
+  --json` for the paths and stamps, then `antiq extract <piece> <glob>
+  --version <stamp> --to <new folder> --json`, or `--stdout` for one file.
 - **"Clean up what is idle."** `antiq status --json`, then `antiq archive
   -n --json`, and show the user the pieces in the plan. Once they agree,
   run `antiq archive --json` right after the dry run. If the user

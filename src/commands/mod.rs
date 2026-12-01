@@ -5,6 +5,7 @@
 //! One module per command.
 
 pub mod archive;
+pub mod extract;
 pub mod forget;
 pub mod fork;
 pub mod grep;

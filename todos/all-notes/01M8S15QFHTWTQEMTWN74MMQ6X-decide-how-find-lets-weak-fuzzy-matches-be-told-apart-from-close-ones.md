@@ -24,7 +24,7 @@ rows matched closely, so it fell back to `ls .antiq/pieces | rg`.
   camelCase boundary can score below a scattered match (`tools/oldScan` 89
   against `clients/scala-notes` 103 for `scan`).
 - A file that the user remembers is found with `grep`, not `find`; that
-  part of the session is covered by the extract command and the agent
+  part of the session is covered by `extract` (ADR 0079) and the agent
   skill.
 
 ## Options
@@ -41,7 +41,3 @@ rows matched closely, so it fell back to `ls .antiq/pieces | rg`.
 - Is a score from the fuzzy matcher stable enough to put into JSON, or
   does it tie the output to the matcher crate's version?
 - What threshold, if any, separates a close match from a weak one?
-
-## Relations
-
-- Relates to: [Add an extract command that copies files out of a stored version](01M7SX4FP0TY9PTHYCT1E9MSSV-add-an-extract-command-that-copies-files-out-of-a-stored-version.md), the same observed agent session

@@ -1285,9 +1285,11 @@ stays. Both modes are locked runs with the repairs at their start.
   glob that is not valid is a usage error.
 - `--from-literal <file>` reads paths below the piece from `<file>`, or
   from stdin for `-`: one path per line, a final newline optional, or
-  separated by NUL bytes with `--null`. Each is a literal path, compared
-  with the paths of the listing by its bytes; one that names a directory
-  selects everything below it. An empty line or entry is skipped. A file
+  separated by NUL bytes with `--null`. Each is a literal path in the
+  escaped form that `--json` output uses (see "Selection"), as `grep
+  --json` prints it, compared with the paths of the listing by its bytes;
+  one that names a directory selects everything below it, and one that is
+  no path of that form selects nothing. An empty line or entry is skipped. A file
   that cannot be read fails the run with the error kind `other`. `--null`
   without `--from-literal` is a usage error.
 - The selection is the union of what the globs and the literal paths
@@ -1313,7 +1315,7 @@ the collection root is the error kind `other`, whose help names `fork
 `<dir>/docs/a.md`; the archive's top directory is not written. The
 directories above each file come along. Files and these directories get
 their stored mode and modification time, as `fork` sets them, and `<dir>`
-the modification time of the piece's top.
+the mode and modification time of the piece's top.
 
 - The staging is a folder next to the destination, so the rename never
   crosses a volume: `.antiq-extract-<n>` in the destination's parent, with
@@ -1326,8 +1328,11 @@ the modification time of the piece's top.
   with the selected entries of the listing and their directories, flush,
   rename into place. No `.antiq-restored` is written. A failure before the
   rename removes the staging and the folders this run created. A
-  destination that exists and one below a file or symlink are refused
-  before anything is created, with the error kind `other`.
+  destination that exists and one whose nearest existing path above it is
+  no folder are refused before anything is created, with the error kind
+  `other`. Symlinks above the destination are followed, as `/tmp` is one
+  on macOS; whether the destination lies inside the collection is judged
+  on the path they lead to.
 - A crash before the rename leaves the staging folder next to the
   destination. The repairs at the start of a run do not look there.
 - The archive is decompressed twice: once for the checks of the records

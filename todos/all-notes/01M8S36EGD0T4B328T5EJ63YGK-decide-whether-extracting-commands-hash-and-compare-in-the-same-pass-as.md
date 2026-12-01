@@ -44,4 +44,3 @@ while they write it, and drop the read-back.
 ## Relations
 
 - Relates to: [Check whether the read-back of an archive reaches the disk or only the page cache](01M6PXT4M04GP6TP4ZR73RS4FC-check-whether-the-read-back-of-an-archive-reaches-the-disk-or-only-the.md), what a read-back proves
-- Relates to: [Add an extract command that copies files out of a stored version](01M7SX4FP0TY9PTHYCT1E9MSSV-add-an-extract-command-that-copies-files-out-of-a-stored-version.md), where the question came up

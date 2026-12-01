@@ -304,7 +304,25 @@ antiq find scanner
 > `fork` does not need the whole path. A part that fits exactly one piece
 > is enough, such as `fork recipe` for `recipe-api`. When it fits several,
 > antiq lists them. The same goes for every command that deletes no
-> version: `archive`, `pin`, `unpin`, `rebuild` and `find`.
+> version: `archive`, `pin`, `unpin`, `rebuild`, `extract` and `find`.
+
+### Copying files out
+
+To get at a few files of an archived folder without bringing it back,
+use `extract`. It copies the files that its globs select into a new folder
+outside the collection, each at its path below the piece, and checks
+every one against the listing. The version stays, and nothing new turns
+up in the collection:
+
+```bash
+antiq extract scanner '*.md' --to ~/scratch/scanner-notes
+antiq extract scanner src/main.rs --stdout
+```
+
+The globs are gitignore lines, so `*.md` matches at any depth. Without a
+glob the whole version is copied. `--stdout` writes one file to stdout.
+`--from-literal <file>` takes a list of exact paths, one per line, such
+as the ones `grep --archived --json` prints.
 
 ### Deleting versions
 
@@ -573,7 +591,7 @@ included. No command ever asks a question, so nothing waits for input.
 | 0 | success |
 | 1 | error, a held lock included |
 | 2 | usage error |
-| 3 | partial: a step failed for some pieces, or an `unearth` or `fork` that did not finish |
+| 3 | partial: a step failed for some pieces, or an `unearth`, `fork` or `extract --to` that did not finish |
 | 4 | target unreachable (`push` only) |
 
 ## Using antiq with AI agents
@@ -612,6 +630,7 @@ Commands:
   archive  Archive due pieces, or one piece now
   unearth  Bring a version back and remove it
   fork     Extract a working copy of a version
+  extract  Copy chosen files of a version out of the collection, or one to stdout
   forget   Delete a version, or all of them
   rebuild  Repair a damaged version
   import   Pack a folder as a version

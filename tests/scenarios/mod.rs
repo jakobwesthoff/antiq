@@ -6,6 +6,7 @@
 
 mod archive;
 mod damaged_version;
+mod extract;
 mod find;
 mod forget;
 mod fork;

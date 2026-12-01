@@ -215,7 +215,39 @@ pub(crate) fn choose_version(
     version: Option<&str>,
     zone: &TimeZone,
 ) -> Result<Chosen, RestoreError> {
-    let picked = pick(collection, places, cwd, given, version, zone, Policy::Sound)?;
+    choose_sound_version(
+        collection,
+        places,
+        cwd,
+        given,
+        version,
+        zone,
+        Policy::Sound.search_word(),
+    )
+}
+
+/// [`choose_version`] with the rule for a search word given: `extract`
+/// takes sound versions only, as `unearth` does, but removes nothing, so
+/// it acts on a word that matches one piece.
+pub(crate) fn choose_sound_version(
+    collection: &Collection,
+    places: &Places,
+    cwd: &Path,
+    given: &OsStr,
+    version: Option<&str>,
+    zone: &TimeZone,
+    word: SearchWord,
+) -> Result<Chosen, RestoreError> {
+    let picked = pick(
+        collection,
+        places,
+        cwd,
+        given,
+        version,
+        zone,
+        Policy::Sound,
+        word,
+    )?;
     Ok(Chosen {
         piece: picked.piece,
         stamp: picked.stamp,
@@ -248,9 +280,14 @@ pub(crate) fn choose_version_to_fork(
         version,
         zone,
         Policy::Damaged,
+        Policy::Damaged.search_word(),
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one input of the choice"
+)]
 fn pick(
     collection: &Collection,
     places: &Places,
@@ -259,6 +296,7 @@ fn pick(
     version: Option<&str>,
     zone: &TimeZone,
     policy: Policy,
+    word: SearchWord,
 ) -> Result<Picked, RestoreError> {
     if given.is_empty() {
         return Err(RestoreError::Usage("the piece is empty".to_string()));
@@ -268,8 +306,7 @@ fn pick(
     }
 
     let scan = store::scan(places.pieces_dir)?;
-    let piece =
-        reference::resolve_stored_piece(collection, cwd, given, &scan, policy.search_word())?;
+    let piece = reference::resolve_stored_piece(collection, cwd, given, &scan, word)?;
     let mut versions = scan
         .pieces
         .iter()

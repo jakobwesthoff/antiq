@@ -17,6 +17,7 @@ mod cli;
 mod console_errors;
 mod degradation;
 mod dryrun;
+mod extract;
 mod fake_rsync_fixture;
 mod find;
 mod forget;

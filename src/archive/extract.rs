@@ -9,6 +9,7 @@
 //! is opened without following symlinks, so no member is written through
 //! one, and paths past the platform's limit work.
 
+use super::hashing::HashingWriter;
 use super::names::{MemberKind, MemberName, check_members};
 use super::{PackError, TargetRules, Unpacked, zstd};
 use crate::filesystem::tree::TreeRoot;
@@ -671,6 +672,67 @@ pub fn unpack_selected(
         }
     }
     extraction.finish()
+}
+
+/// What [`read_member`] wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadMember {
+    pub size: u64,
+    /// SHA-256 of the bytes written, as lower-case hex.
+    pub sha256: String,
+}
+
+/// Writes the content of the regular file `path`, below the container, to
+/// `out` as it comes out of the decompressor.
+///
+/// The package is read as by [`unpack_selected`]: the first pass that
+/// guards the records, then a pass that checks every member up to `path`
+/// and stops after it. A package without such a member, or with something
+/// else at that path, is damaged.
+pub fn read_member(
+    package: &Path,
+    path: &RelPath,
+    out: &mut dyn Write,
+) -> Result<ReadMember, PackError> {
+    scan(open_file(package)?)?;
+    let shown = || Shown(path.as_bytes()).to_string();
+    let mut archive = open(open_file(package)?)?;
+    let mut container = None;
+    let mut placement = Placement::new();
+    for entry in archive.entries().map_err(PackError::Archive)? {
+        let mut entry = entry.map_err(PackError::Archive)?;
+        let member = classify(&entry, &mut container)?;
+        placement
+            .admit(&member)
+            .map_err(|refusal| member.refused(refusal))?;
+        if member.path != *path {
+            continue;
+        }
+        if !matches!(member.kind, Kind::File) {
+            return Err(PackError::Damaged(format!(
+                "`{}` is not a regular file in the archive",
+                shown()
+            )));
+        }
+        // A failed read is the archive's, a failed write the output's.
+        let mut hashed = HashingWriter::new(out);
+        let mut chunk = vec![0; READ_CHUNK];
+        loop {
+            let count = entry.read(&mut chunk).map_err(PackError::Archive)?;
+            if count == 0 {
+                break;
+            }
+            hashed.write_all(&chunk[..count]).map_err(failed_at(path))?;
+        }
+        return Ok(ReadMember {
+            size: hashed.written(),
+            sha256: hashed.sha256(),
+        });
+    }
+    Err(PackError::Damaged(format!(
+        "the archive holds no member `{}`",
+        shown()
+    )))
 }
 
 fn open_file(package: &Path) -> Result<File, PackError> {
@@ -2603,6 +2665,37 @@ mod tests {
         .expect_err("the two names collide");
         assert!(matches!(error, PackError::UnholdableNames(_)), "{error:?}");
         assert_eq!(paths_below(&staged), Vec::<String>::new());
+    }
+
+    #[test]
+    fn one_member_is_written_out_with_its_hash_and_size() {
+        let package = package_file(&notes_archive().finish());
+        let mut out = Vec::new();
+        let read = read_member(&package.path, &rel("docs/a.md"), &mut out).expect("reads");
+        assert_eq!(out, b"alpha");
+        assert_eq!(read.size, 5);
+        assert_eq!(
+            read.sha256,
+            crate::archive::hashing::hex(&<sha2::Sha256 as sha2::Digest>::digest(b"alpha"))
+        );
+    }
+
+    #[test]
+    fn a_member_the_archive_lacks_is_damage() {
+        let package = package_file(&notes_archive().finish());
+        let mut out = Vec::new();
+        let error =
+            read_member(&package.path, &rel("docs/c.md"), &mut out).expect_err("no such member");
+        assert!(matches!(error, PackError::Damaged(_)), "{error:?}");
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_wanted_member_that_is_no_file_is_damage() {
+        let package = package_file(&notes_archive().finish());
+        let mut out = Vec::new();
+        let error = read_member(&package.path, &rel("docs"), &mut out).expect_err("a directory");
+        assert!(matches!(error, PackError::Damaged(_)), "{error:?}");
     }
 
     #[test]

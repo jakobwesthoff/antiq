@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `extract` copies chosen files of a version into a new folder outside
+  the collection, or one file to stdout, and keeps the version. Globs are
+  gitignore lines below the piece; `--from-literal` takes a list of exact
+  paths, such as the ones `grep --json` prints. Every file is checked
+  against the listing. The agent skill uses it in place of unpacking an
+  archive by hand.
 - The skill has a part `tidy-archives` (`antiq skill tidy-archives`) on how an agent keeps
   the `.antiqignore` and `.antiq-timeless` files of a piece: what each
   file does, what may go into `.antiqignore`, what never does, and how to

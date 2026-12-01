@@ -12,6 +12,7 @@ use crate::archive::PackError;
 use crate::clock::whole_seconds;
 use crate::collection::CollectionError;
 use crate::commands::archive::ArchiveError;
+use crate::commands::extract::ExtractError;
 use crate::commands::forget::ForgetError;
 use crate::commands::fork::ForkError;
 use crate::commands::grep::GrepError;
@@ -187,6 +188,9 @@ pub enum Error {
     Fork(#[from] ForkError),
     #[error(transparent)]
     #[diagnostic(transparent)]
+    Extract(#[from] ExtractError),
+    #[error(transparent)]
+    #[diagnostic(transparent)]
     Grep(#[from] GrepError),
     #[error(transparent)]
     #[diagnostic(transparent)]
@@ -255,6 +259,7 @@ impl Error {
             Error::Archive(e) => e.kind(),
             Error::Forget(e) => e.kind(),
             Error::Fork(e) => e.kind(),
+            Error::Extract(e) => e.kind(),
             Error::Grep(e) => e.kind(),
             Error::Import(e) => e.kind(),
             Error::List(e) => e.kind(),
@@ -299,6 +304,7 @@ impl Error {
             Error::Archive(inner) => inner,
             Error::Forget(inner) => inner,
             Error::Fork(inner) => inner,
+            Error::Extract(inner) => inner,
             Error::Grep(inner) => inner,
             Error::Import(inner) => inner,
             Error::List(inner) => inner,
@@ -892,6 +898,7 @@ mod tests {
         wraps::<crate::commands::archive::ArchiveError>();
         wraps::<crate::commands::unearth::UnearthError>();
         wraps::<crate::commands::fork::ForkError>();
+        wraps::<crate::commands::extract::ExtractError>();
         wraps::<crate::commands::forget::ForgetError>();
         wraps::<crate::commands::rebuild::RebuildError>();
         wraps::<crate::commands::import::ImportError>();
