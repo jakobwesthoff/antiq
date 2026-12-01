@@ -6,8 +6,8 @@
 
 use crate::archive::TargetRules;
 use crate::archive::extract::ExtractionFlush;
-use crate::archive::extract::unpack_counted;
-use crate::archive::names::{MemberName, check_members};
+use crate::archive::extract::{unpack_counted, unpack_selected};
+use crate::archive::names::{MemberKind, MemberName, check_members};
 use crate::archive::verify::{compare_with_listing_counted, content_bytes};
 use crate::archive::{PackError, WalkRules};
 use crate::code_span::CodeSpan;
@@ -1020,6 +1020,10 @@ pub(crate) struct Source<'a> {
     /// Whether the extracted tree is compared with the listing. A damaged
     /// version is not: its listing may not describe its archive.
     pub compare: bool,
+    /// The entries of the listing to extract, with every directory above
+    /// them; the whole version when `None`. The free space, the extraction
+    /// and the comparison then cover these entries only.
+    pub only: Option<&'a [ListingEntry]>,
 }
 
 impl<'a> Source<'a> {
@@ -1029,6 +1033,7 @@ impl<'a> Source<'a> {
             version: &chosen.version,
             listing: Some(&chosen.listing),
             compare: true,
+            only: None,
         }
     }
 
@@ -1038,8 +1043,51 @@ impl<'a> Source<'a> {
             version: &picked.version,
             listing: picked.listing.as_ref(),
             compare: picked.damage.is_empty(),
+            only: None,
         }
     }
+
+    /// The listing entries the extracted tree is held to, if any.
+    fn expected(&self) -> Option<&'a [ListingEntry]> {
+        self.only
+            .or_else(|| self.listing.map(|listing| &listing.entries[..]))
+    }
+
+    /// The content bytes the extraction writes, when the listing tells.
+    fn needed(&self) -> Option<u64> {
+        match self.only {
+            Some(entries) => Some(content_bytes(entries)),
+            None => self.listing.map(|listing| listing.bytes),
+        }
+    }
+}
+
+/// Where an extraction is staged. The staging and the destination lie
+/// below one root, so the move into place is a rename on one volume.
+pub(crate) struct Staging<'a> {
+    pub root: &'a TreeRoot,
+    /// The folder below `root` that holds the numbered staging folders.
+    /// It is created when missing and removed once it is empty again.
+    pub area: RelPath,
+    /// `area` as a path: the flush probe goes there.
+    pub area_path: PathBuf,
+    /// An existing folder on the volume of `area`, whose free space is
+    /// measured before `area` is made.
+    pub space_path: PathBuf,
+}
+
+/// What the destination is held to.
+pub(crate) enum Target<'a> {
+    /// A folder of the collection, which the patterns must select. `root`
+    /// of the [`Staging`] is the collection root, and the folder gets an
+    /// `.antiq-restored` that records `marker_version`.
+    Collection {
+        rules: &'a Rules,
+        marker_version: Option<Stamp>,
+    },
+    /// A new folder outside the collection, in a parent that exists. It
+    /// gets no marker.
+    Outside,
 }
 
 /// Where the folder goes and what `.antiq-restored` records.
@@ -1078,15 +1126,8 @@ pub(crate) fn bring_back(
     )
 }
 
-/// Extracts the version into staging below `.antiq/tmp/extract/`, compares
-/// the tree with the listing, writes `.antiq-restored`, makes the tree
-/// durable, renames it into place and flushes what the rename changed. The
-/// version is not touched. Whatever fails before the rename removes the
-/// staging and the folders above the destination that this run made.
-///
-/// A full volume anywhere before the rename ends in [`Brought::Skipped`]
-/// with nothing left behind. After the rename the folder is in place, and a
-/// failure from there on comes back in [`Brought::Done`] as `failure`.
+/// [`stage_and_place`] with the staging below `.antiq/tmp/extract/` and the
+/// destination a folder of the collection.
 pub(crate) fn bring_back_to(
     collection: &Collection,
     places: &Places,
@@ -1098,10 +1139,56 @@ pub(crate) fn bring_back_to(
 ) -> Result<Brought, RestoreError> {
     let root =
         TreeRoot::open(collection.root()).map_err(io_at("open", Shown(&collection.root())))?;
-    let tmp = collection.tmp_dir();
-    if let Some(listing) = source.listing {
-        let needed = listing.bytes;
-        let available = hooks.available_space(&tmp)?;
+    let staging = Staging {
+        root: &root,
+        area: RelPath::parse(EXTRACT).expect("a valid path"),
+        area_path: collection.tmp_dir().join("extract"),
+        space_path: collection.tmp_dir(),
+    };
+    let target = Target::Collection {
+        rules,
+        marker_version: placement.marker_version,
+    };
+    stage_and_place(
+        places,
+        source,
+        placement.destination,
+        &target,
+        &placement.tracker,
+        &staging,
+        now,
+        hooks,
+    )
+}
+
+/// Extracts the version into a folder below `staging.area`, compares the
+/// tree with the listing, writes `.antiq-restored` for a folder of the
+/// collection, makes the tree durable, renames it to `destination` (below
+/// `staging.root`) and flushes what the rename changed. The version is not
+/// touched. Whatever fails before the rename removes the staging and the
+/// folders above the destination that this run made.
+///
+/// A full volume anywhere before the rename ends in [`Brought::Skipped`]
+/// with nothing left behind. After the rename the folder is in place, and a
+/// failure from there on comes back in [`Brought::Done`] as `failure`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one input of the run"
+)]
+pub(crate) fn stage_and_place(
+    places: &Places,
+    source: &Source,
+    destination: &RelPath,
+    target: &Target,
+    tracker: &Tracker,
+    staging: &Staging,
+    now: Timestamp,
+    hooks: &dyn Hooks,
+) -> Result<Brought, RestoreError> {
+    let root = staging.root;
+    let tmp = &staging.space_path;
+    if let Some(needed) = source.needed() {
+        let available = hooks.available_space(tmp)?;
         if available < needed {
             return Ok(Brought::Skipped {
                 reason: Skipped::NoSpace {
@@ -1117,14 +1204,14 @@ pub(crate) fn bring_back_to(
     let time = Timestamp::from_second(now.as_second()).expect("a whole second of a time is valid");
     let mut placed = Placed::default();
     let result = place(
-        collection,
         places,
-        rules,
         source,
-        placement,
+        destination,
+        target,
+        tracker,
+        staging,
         time,
         hooks,
-        &root,
         &mut placed,
     );
     let brought = match result {
@@ -1141,12 +1228,12 @@ pub(crate) fn bring_back_to(
             files: placed.files,
         }),
         Err(error) => {
-            take_back(&root, &mut placed);
+            take_back(root, target, &mut placed);
             if space::is_out_of_space(&error) {
                 Ok(Brought::Skipped {
                     reason: Skipped::NoSpace {
-                        needed: source.listing.map(|listing| listing.bytes),
-                        available: hooks.available_space(&tmp).unwrap_or(0),
+                        needed: source.needed(),
+                        available: hooks.available_space(tmp).unwrap_or(0),
                     },
                     warnings: placed.warnings,
                 })
@@ -1155,27 +1242,26 @@ pub(crate) fn bring_back_to(
             }
         }
     };
-    remove_extract_dir(&root);
+    // Once no staging is left in it, the area goes, so that a run leaves
+    // `tmp/` empty. A staging that stays keeps the area; in the collection,
+    // repair 2 empties both at the start of the next run.
+    let _ = root.remove_dir(&staging.area);
     brought
 }
 
-/// Removes `.antiq/tmp/extract/` once no staging is left in it, so that a
-/// run leaves `tmp/` empty. A staging that stays keeps the folder; repair 2
-/// empties both at the start of the next run.
-fn remove_extract_dir(root: &TreeRoot) {
-    let extract = RelPath::parse(EXTRACT).expect("a valid path");
-    let _ = root.remove_dir(&extract);
-}
-
 /// Removes the staging and the folders this run made above the
-/// destination, deepest first. A folder that cannot be removed stays; the
-/// staging is a warning as the next run empties `.antiq/tmp/`.
-fn take_back(root: &TreeRoot, placed: &mut Placed) {
+/// destination, deepest first. A folder that cannot be removed stays, and
+/// a staging that stays is a warning.
+fn take_back(root: &TreeRoot, target: &Target, placed: &mut Placed) {
     if let Some(staged) = &placed.staged
         && let Err(error) = remove_tree(root, staged)
     {
+        let after = match target {
+            Target::Collection { .. } => "; the next run empties it",
+            Target::Outside => "; remove it by hand",
+        };
         placed.warnings.push(format!(
-            "cannot remove the staging folder `{staged}`: {error}; the next run empties it"
+            "cannot remove the staging folder `{staged}`: {error}{after}"
         ));
     }
     for parent in placed.created.iter().rev() {
@@ -1188,20 +1274,20 @@ fn take_back(root: &TreeRoot, placed: &mut Placed) {
     reason = "each argument is one input of the run"
 )]
 fn place(
-    collection: &Collection,
     places: &Places,
-    rules: &Rules,
     source: &Source,
-    placement: &Placement,
+    destination: &RelPath,
+    target: &Target,
+    tracker: &Tracker,
+    area: &Staging,
     time: Timestamp,
     hooks: &dyn Hooks,
-    root: &TreeRoot,
     placed: &mut Placed,
 ) -> Result<(), RestoreError> {
-    let target = placement.destination;
-    let extract = RelPath::parse(EXTRACT).expect("a valid path");
-    create_dir_chain(hooks.durable(), root, &extract)?;
-    let staged = make_staging(root, &extract)?;
+    let root = area.root;
+    let extract = &area.area;
+    create_dir_chain(hooks.durable(), root, extract)?;
+    let staged = make_staging(root, extract)?;
     placed.staged = Some(staged.clone());
     hooks.reached(Step::StagingMade)?;
 
@@ -1211,11 +1297,14 @@ fn place(
     let volume = hooks
         .target_rules(&staging)
         .map_err(io_at("probe the volume of", &staged))?;
-    let missing = check_destination(root, rules, target)?;
-    // Names are judged by the volume the folder will be on, so a destination
-    // on another volume than the staging is refused before they are.
-    check_same_volume(root, hooks, &extract, target, &missing)?;
-    check_destination_names(target, &missing, &volume)?;
+    let missing = check_target(root, target, destination)?;
+    if let Target::Collection { .. } = target {
+        // Names are judged by the volume the folder will be on, so a
+        // destination on another volume than the staging is refused before
+        // they are. A destination outside lies next to its staging.
+        check_same_volume(root, hooks, extract, destination, &missing)?;
+    }
+    check_destination_names(destination, &missing, &volume)?;
 
     let archive_name = source
         .version
@@ -1226,22 +1315,37 @@ fn place(
         .pieces_dir
         .join(OsStr::from_bytes(source.piece.as_bytes()))
         .join(archive_name);
-    let flush = TreeFlush::begin_with(&collection.tmp_dir().join("extract"), hooks.platform())
-        .map_err(io_at("start the flush in", &extract))?;
-    let extracting = placement.tracker.operation(Operation::Extracting);
-    if let Some(listing) = source.listing {
-        extracting.set_total(content_bytes(&listing.entries));
+    let flush = TreeFlush::begin_with(&area.area_path, hooks.platform())
+        .map_err(io_at("start the flush in", extract))?;
+    let extracting = tracker.operation(Operation::Extracting);
+    if let Some(entries) = source.expected() {
+        extracting.set_total(content_bytes(entries));
     }
-    let unpacked = unpack_counted(&archive, &staging, &volume, &flush, &extracting)?;
+    let unpacked = match source.only {
+        Some(entries) => {
+            let selected: Vec<MemberName> = entries
+                .iter()
+                .map(|entry| MemberName {
+                    path: entry.path.clone(),
+                    kind: match entry.kind {
+                        ListingType::Hardlink => MemberKind::HardLink,
+                        _ => MemberKind::Plain,
+                    },
+                })
+                .collect();
+            unpack_selected(&archive, &staging, &volume, &flush, &extracting, &selected)?
+        }
+        None => unpack_counted(&archive, &staging, &volume, &flush, &extracting)?,
+    };
     placed.files = unpacked.files;
     hooks.reached(Step::Extracted)?;
 
-    if let Some(listing) = source.listing
+    if let Some(entries) = source.expected()
         && source.compare
     {
-        let verifying = placement.tracker.operation(Operation::Verifying);
+        let verifying = tracker.operation(Operation::Verifying);
         let compared = compare_with_listing_counted(
-            &listing.entries,
+            entries,
             &staging,
             &WalkRules {
                 staged: true,
@@ -1272,17 +1376,19 @@ fn place(
     }
     hooks.reached(Step::Verified)?;
 
-    let marker = Restored {
-        time,
-        version: placement.marker_version,
-    };
-    markers::put(
-        root,
-        &staged,
-        RESTORED_FILE,
-        marker.render().as_bytes(),
-        hooks.site(),
-    )?;
+    if let Target::Collection { marker_version, .. } = target {
+        let marker = Restored {
+            time,
+            version: *marker_version,
+        };
+        markers::put(
+            root,
+            &staged,
+            RESTORED_FILE,
+            marker.render().as_bytes(),
+            hooks.site(),
+        )?;
+    }
     hooks.reached(Step::MarkerWritten)?;
 
     // The top gets its archived mode last and is flushed through a handle
@@ -1296,29 +1402,50 @@ fn place(
     hooks.durable().dir(&top, &named(root, &staged))?;
     flush
         .finish()
-        .map_err(io_at("flush the volume of", &extract))?;
+        .map_err(io_at("flush the volume of", extract))?;
     hooks.reached(Step::Flushed)?;
 
     // The world may have changed since the first check.
-    let missing = check_destination(root, rules, target)?;
-    check_destination_names(target, &missing, &volume)?;
-    let parent = parent_of(target);
+    let missing = check_target(root, target, destination)?;
+    check_destination_names(destination, &missing, &volume)?;
+    let parent = parent_of(destination);
     placed.created = missing;
     if !placed.created.is_empty() {
         create_dir_chain(hooks.durable(), root, &parent)?;
     }
     hooks.reached(Step::ParentsMade)?;
-    let moved = hooks.move_dir(root, &staged, target)?;
+    let moved = hooks.move_dir(root, &staged, destination)?;
     placed.renamed = true;
     if let Some(error) = moved.mode_restore_error {
         placed.warnings.push(error.to_string());
     }
     hooks.reached(Step::Renamed)?;
 
-    hooks.durable().dir(&top, &named(root, target))?;
+    hooks.durable().dir(&top, &named(root, destination))?;
     flush_dir_of(hooks.durable(), root, &parent)?;
     hooks.reached(Step::ParentFlushed)?;
     Ok(())
+}
+
+/// The checks of [`check_destination`] for a folder of the collection. A
+/// folder outside it must only be free: its parent is the root of the
+/// staging, which exists. Returns the folders above the destination that
+/// do not exist yet.
+fn check_target(
+    root: &TreeRoot,
+    target: &Target,
+    destination: &RelPath,
+) -> Result<Vec<RelPath>, RestoreError> {
+    match target {
+        Target::Collection { rules, .. } => check_destination(root, rules, destination),
+        Target::Outside => match look_at(root, destination)? {
+            Some(_) => Err(RestoreError::Target {
+                path: destination.clone(),
+                problem: TargetProblem::Taken,
+            }),
+            None => Ok(Vec::new()),
+        },
+    }
 }
 
 /// The first marker name at the top of the extracted tree that is not what
@@ -3651,6 +3778,7 @@ mod bring_tests {
             version: &chosen.version,
             listing: None,
             compare: false,
+            only: None,
         }
     }
 
@@ -3699,6 +3827,7 @@ mod bring_tests {
             version: &chosen.version,
             listing: Some(&listing),
             compare,
+            only: None,
         };
         let error = world
             .run_source(&source(true), "projects/copy", &world.spy())

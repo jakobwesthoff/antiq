@@ -16,7 +16,7 @@ use crate::progress::Counter;
 use crate::relpath::RelPath;
 use crate::shown::Shown;
 use crate::walk::MAX_DEPTH;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{File, Permissions};
 use std::io::{self, Read, Write};
@@ -409,14 +409,21 @@ impl<'a> Extraction<'a> {
         }
     }
 
+    /// Checks `member` and, when `write` is set, creates it. A member that
+    /// is not written is still placed, so the members after it are judged
+    /// as in the whole package.
     fn extract<R: Read>(
         &mut self,
         member: Member,
         entry: &mut Entry<'_, R>,
+        write: bool,
     ) -> Result<(), PackError> {
         self.placement
             .admit(&member)
             .map_err(|refusal| member.refused(refusal))?;
+        if !write {
+            return Ok(());
+        }
         let Member {
             path,
             kind,
@@ -613,9 +620,56 @@ fn unpack_with(
     for entry in archive.entries().map_err(PackError::Archive)? {
         let mut entry = entry.map_err(PackError::Archive)?;
         let member = classify(&entry, &mut extraction.container)?;
-        extraction.extract(member, &mut entry)?;
+        extraction.extract(member, &mut entry, true)?;
     }
     drain(archive)?;
+    extraction.finish()
+}
+
+/// [`unpack_counted`] for the members `selected` names and nothing else.
+/// The directories above a selected member must be selected too, as a
+/// member is created only in a directory that exists.
+///
+/// The package is decompressed twice. The first pass is the one of
+/// [`unpack`] that guards against records the `tar` crate would load
+/// whole, and it reads the stream to its end, which checks its content
+/// checksum. The names are judged from `selected`, which the caller takes
+/// from the listing, so no pass gathers them. The second pass checks every
+/// member up to the last selected one as a whole extraction would, writes
+/// the selected ones and stops there.
+pub fn unpack_selected(
+    package: &Path,
+    staging: &TreeRoot,
+    rules: &TargetRules,
+    flush: &dyn ExtractionFlush,
+    counter: &Counter,
+    selected: &[MemberName],
+) -> Result<Unpacked, PackError> {
+    scan(open_file(package)?)?;
+    let problems = check_members(selected, rules);
+    if !problems.is_empty() {
+        return Err(PackError::UnholdableNames(problems));
+    }
+
+    let wanted: HashSet<&RelPath> = selected.iter().map(|member| &member.path).collect();
+    let mut left = wanted.len();
+    let mut archive = open(open_file(package)?)?;
+    let mut extraction = Extraction::new(staging, flush, Some(counter));
+    for entry in archive.entries().map_err(PackError::Archive)? {
+        let mut entry = entry.map_err(PackError::Archive)?;
+        let member = classify(&entry, &mut extraction.container)?;
+        // The container is no member of the selection but carries the mode
+        // and time of the top.
+        let chosen = wanted.contains(&member.path);
+        let write = chosen || member.path.is_root();
+        extraction.extract(member, &mut entry, write)?;
+        if chosen {
+            left -= 1;
+            if left == 0 {
+                break;
+            }
+        }
+    }
     extraction.finish()
 }
 
@@ -2404,5 +2458,170 @@ mod tests {
         let (_dir, staged) = staging();
         let unpacked = unpack_bytes(&nested(512).finish(), &staged).expect("unpacks");
         assert_eq!(unpacked.members, 512);
+    }
+
+    // =========================================================
+    // Selected members
+    // =========================================================
+
+    /// Unpacks only the members `paths` names, all of them files or
+    /// directories.
+    fn unpack_only(
+        bytes: &[u8],
+        staging: &TreeRoot,
+        rules: &TargetRules,
+        paths: &[&str],
+    ) -> Result<Unpacked, PackError> {
+        let package = package_file(bytes);
+        let selected: Vec<MemberName> = paths
+            .iter()
+            .map(|path| MemberName::plain(rel(path)))
+            .collect();
+        let counter = Counter::new();
+        unpack_selected(&package.path, staging, rules, &NoFlush, &counter, &selected)
+    }
+
+    /// The paths below `root`, in path order, without the root.
+    fn paths_below(root: &TreeRoot) -> Vec<String> {
+        walk(root)
+            .into_iter()
+            .skip(1)
+            .map(|entry| entry.path.to_string())
+            .collect()
+    }
+
+    fn notes_archive() -> RawArchive {
+        let mut archive = RawArchive::new();
+        archive
+            .dir("proj/", 0o755, 1_000_000_000)
+            .dir("proj/docs/", 0o750, 1_000_000_001)
+            .file("proj/docs/a.md", 0o640, 1_000_000_002, b"alpha")
+            .file("proj/docs/b.txt", 0o644, 1_000_000_003, b"beta")
+            .file("proj/main.rs", 0o644, 1_000_000_004, b"fn main() {}");
+        archive
+    }
+
+    #[test]
+    fn only_the_selected_members_are_written() {
+        let (_dir, staged) = staging();
+        let unpacked = unpack_only(
+            &notes_archive().finish(),
+            &staged,
+            &TargetRules::linux(),
+            &["docs", "docs/a.md"],
+        )
+        .expect("the selection unpacks");
+        assert_eq!(paths_below(&staged), ["docs", "docs/a.md"]);
+        assert_eq!(read(&staged, "docs/a.md"), b"alpha");
+        assert_eq!(mode_of(&staged, "docs"), 0o750);
+        assert_eq!(mode_of(&staged, "docs/a.md"), 0o640);
+        assert_eq!(seconds_of(&staged, &rel("docs")), 1_000_000_001);
+        assert_eq!(unpacked.files, 1);
+    }
+
+    #[test]
+    fn an_unsafe_member_before_the_last_selected_one_refuses_the_package() {
+        let mut archive = RawArchive::new();
+        archive
+            .dir("proj/", 0o755, 1_000_000_000)
+            .file("proj/../evil", 0o644, 1_000_000_000, b"x")
+            .file("proj/z.md", 0o644, 1_000_000_000, b"z");
+        let (_dir, staged) = staging();
+        let error = unpack_only(&archive.finish(), &staged, &TargetRules::linux(), &["z.md"])
+            .expect_err("the member before the selection is checked");
+        assert!(
+            matches!(
+                error,
+                PackError::Refused {
+                    refusal: Refusal::ParentComponent,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn members_after_the_last_selected_one_are_not_read() {
+        // A member that the full extraction refuses lies after the
+        // selection, so the selected unpack never reaches it.
+        let mut archive = notes_archive();
+        archive.file("proj/../evil", 0o644, 1_000_000_000, b"x");
+        let (_dir, staged) = staging();
+        unpack_only(
+            &archive.finish(),
+            &staged,
+            &TargetRules::linux(),
+            &["docs", "docs/a.md"],
+        )
+        .expect("the selection unpacks");
+        assert_eq!(paths_below(&staged), ["docs", "docs/a.md"]);
+    }
+
+    #[test]
+    fn an_oversized_record_after_the_selection_still_refuses_the_package() {
+        // The first pass reads the whole archive, so the guard on records
+        // the tar crate would load whole holds for every member.
+        let mut archive = notes_archive();
+        archive.long_name(&vec![b'a'; MAX_RECORD as usize + 1]);
+        archive.file("proj/x", 0o644, 1_000_000_000, b"x");
+        let (_dir, staged) = staging();
+        let error = unpack_only(
+            &archive.finish(),
+            &staged,
+            &TargetRules::linux(),
+            &["docs", "docs/a.md"],
+        )
+        .expect_err("the record is refused");
+        assert!(
+            matches!(
+                error,
+                PackError::Refused {
+                    refusal: Refusal::OversizedRecord,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert_eq!(paths_below(&staged), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_selected_names_are_held_to_the_volume_before_anything_is_written() {
+        let mut archive = RawArchive::new();
+        archive
+            .dir("proj/", 0o755, 1_000_000_000)
+            .file("proj/README", 0o644, 1_000_000_000, b"1")
+            .file("proj/Readme", 0o644, 1_000_000_000, b"2");
+        let (_dir, staged) = staging();
+        let error = unpack_only(
+            &archive.finish(),
+            &staged,
+            &case_insensitive(),
+            &["README", "Readme"],
+        )
+        .expect_err("the two names collide");
+        assert!(matches!(error, PackError::UnholdableNames(_)), "{error:?}");
+        assert_eq!(paths_below(&staged), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_counter_counts_the_content_bytes_of_the_selected_files() {
+        let package = package_file(&notes_archive().finish());
+        let (_dir, staged) = staging();
+        let counter = Counter::new();
+        unpack_selected(
+            &package.path,
+            &staged,
+            &TargetRules::linux(),
+            &NoFlush,
+            &counter,
+            &[
+                MemberName::plain(rel("docs")),
+                MemberName::plain(rel("docs/a.md")),
+            ],
+        )
+        .expect("the selection unpacks");
+        assert_eq!(counter.done(), 5);
     }
 }
