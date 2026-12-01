@@ -6,6 +6,8 @@ Date: 2026-11-02
 
 Accepted
 
+Amended by [79. Copy chosen files of a version out with extract](0079-copy-chosen-files-of-a-version-out-with-extract.md)
+
 ## Context
 
 Commands have to be usable from scripts.

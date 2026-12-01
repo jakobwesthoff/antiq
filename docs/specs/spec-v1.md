@@ -663,10 +663,12 @@ it. Ignored paths are left out on both sides. Special files are not
 archived and are not compared. Symlink modes are not compared, since Linux
 cannot set them.
 
-`unearth` and `fork` do not run this verify. Their extraction reads the
+`unearth`, `fork` and `extract` do not run this verify. Their extraction reads the
 stream to its end, and the extracted tree is compared with the listing in
 the same fields; the top-level directory has no line in the listing and is
-not compared.
+not compared. `extract` reads the stream to its end in the check of the
+records and compares with the selected part of the listing (see
+"extract").
 
 On a user's folder, directory modification times are not compared, the
 top-level directory's included. The top-level directory's mode is compared
@@ -708,14 +710,14 @@ plan is one `Would ...` line per action, or `Nothing to do.` when there
 is none; a terminal shows the lines as described in "Console output". Under `--json` the plan is JSON (see "JSON output"). (ADR 0046)
 
 **Lock.** Every command that changes the collection (`archive`,
-`unearth`, `fork`, `forget`, `rebuild`, `import`, `pin`, `unpin`) and
-`push`, for its whole run, takes the exclusive lock `.antiq/lock` and
+`unearth`, `fork`, `forget`, `rebuild`, `import`, `pin`, `unpin`),
+`extract` and `push`, for its whole run, takes the exclusive lock `.antiq/lock` and
 writes its pid, machine name and start time into it. A command that finds
 the lock held fails at once with exit 1 and names the pid and start time,
 when the lock file has them: a run that has taken the lock but not yet
-written them is named by neither. `find`, `grep` and `status` take no
-lock and say when it is held, read from the pid in the lock file without
-trying the lock; the note is absent in the moment between a run taking
+written them is named by neither. `find`, `grep` and `status` take no lock and say
+when it is held, read from the pid in the lock file without trying the
+lock; the note is absent in the moment between a run taking
 the lock and writing the file. A collection on an SMB or NFS mount gets a
 warning.
 
@@ -729,7 +731,8 @@ pieces reserve their sum, and `archive` works on as many pieces at a time
 as the machine has cores. A piece's reservation lasts until its version
 is stored or removed. `unearth` and `fork` need room for the listing's
 `bytes`; `fork` of a version without a usable listing skips the check
-with a warning. A piece without room is skipped before staging, and
+with a warning. `extract --to` needs room for the bytes of the selected
+files on the volume of its destination. A piece without room is skipped before staging, and
 `ENOSPC` during a step removes that step's staging and skips the piece
 (exit 3). The exception is the move into the store (`archive` step 4)
 after a file has moved and the undo failed: the files and the staging
@@ -746,14 +749,14 @@ after.
 | 0 | success |
 | 1 | error, a held lock included |
 | 2 | usage error |
-| 3 | partial: a step failed for some pieces (packing, verifying, moving, a difference in step 6 of `archive`, a refused rename, a failed deletion, no room), or an `unearth` or `fork` that did not finish (see there) |
+| 3 | partial: a step failed for some pieces (packing, verifying, moving, a difference in step 6 of `archive`, a refused rename, a failed deletion, no room), or an `unearth`, `fork` or `extract --to` that did not finish (see there) |
 | 4 | target unreachable (only `push`, and 0 instead under `--if-reachable`) |
 
 Pieces the walk refuses do not change the exit code; `status` and the
 command's output name them. The exception is `archive <piece>`, which exits
 1 when the piece it names is pinned, empty or refused.
 
-**Naming a version.** `unearth` and `fork` take the version as the flag
+**Naming a version.** `unearth`, `fork` and `extract` take the version as the flag
 `--version <version>`; without it they take the newest version. `forget`
 and `rebuild` take it as a positional argument. Text output shows local time with
 seconds, `--json` and pipe output UTC (RFC 3339 in JSON, the version stamp
@@ -1259,6 +1262,103 @@ or `Skipped <piece>: out of space during the extraction, <size> free` where
 skip <piece> (version <version>): <size> needed, <size> free`. The `check`
 lines read as those of `unearth`, with `the version <version> is damaged and
 is extracted with a warning` for a damaged version.
+
+### extract
+
+`extract <piece> [<glob>...] [--version <version>] [--from-literal <file>]
+[--null] (--to <dir> | --stdout)` copies chosen files of a version into a
+new directory outside the collection, or one file to stdout. The version
+stays. Both modes are locked runs with the repairs at their start.
+(ADR 0079)
+
+- `<piece>` and `--version` are taken as by `fork` (see "Piece
+  references" and "Naming a version"). A version without an archive, a
+  damaged one, one of a newer format, one with two files in a slot and one
+  whose top holds `.antiq-restored` or `.antiq-pin` as anything but a file
+  are refused as `unearth` refuses them; a damaged one names `fork` and
+  `rebuild`.
+- Each `<glob>` is a line of gitignore syntax, anchored at the piece's top
+  as the `ignore` lines of the config are (see "Ignore and timeless
+  rules"): `*.md` selects every Markdown file at any depth, `docs/*.md`
+  those directly in the top's `docs`, `docs/` everything below every
+  folder named `docs`, and `/docs/` everything below the top's `docs`. A
+  glob that is not valid is a usage error.
+- `--from-literal <file>` reads paths below the piece from `<file>`, or
+  from stdin for `-`: one path per line, a final newline optional, or
+  separated by NUL bytes with `--null`. Each is a literal path, compared
+  with the paths of the listing by its bytes; one that names a directory
+  selects everything below it. An empty line or entry is skipped. A file
+  that cannot be read fails the run with the error kind `other`. `--null`
+  without `--from-literal` is a usage error.
+- The selection is the union of what the globs and the literal paths
+  select among the `file` and `hard` entries of the listing, resolved
+  against the listing before the archive is read. Without any glob or
+  literal path the whole version is selected.
+- A glob or literal path that selects nothing is the warning `` `<glob>`
+  selects nothing in version <version> of <piece> ``. A run that selects
+  nothing fails with the error kind `other`, `nothing in version <version>
+  of <piece> matches what was given`, exit 1, and creates nothing.
+- A selected symlink is not extracted. It is the warning `` `<path>` is a
+  symlink to `<target>` and is not extracted ``; a target that stays inside
+  the piece is named as its path below the piece.
+- A selected hard link brings the file it links to into the selection,
+  when that file is not selected already, with the warning `` `<path>` is
+  a hard link to `<target>`, which is extracted with it ``.
+
+`--to <dir>` writes the selection into `<dir>`, which must not exist and
+must lie outside the collection. A relative `<dir>` starts at the
+directory `-C` names, else at the current directory. A `<dir>` at or below
+the collection root is the error kind `other`, whose help names `fork
+--name` for a copy inside the collection. Each file lands at its path below the piece, `docs/a.md` at
+`<dir>/docs/a.md`; the archive's top directory is not written. The
+directories above each file come along. Files and these directories get
+their stored mode and modification time, as `fork` sets them, and `<dir>`
+the modification time of the piece's top.
+
+- The staging is a folder next to the destination, so the rename never
+  crosses a volume: `.antiq-extract-<n>` in the destination's parent, with
+  the first unused number from 1. Folders above the destination that do
+  not exist are created first.
+- The order is otherwise that of `fork`: check the free space of the
+  volume of the destination's nearest existing folder against the bytes of
+  the selected files, create the staging, check the selected names against
+  its volume (see "unearth"), extract into it, compare the extracted tree
+  with the selected entries of the listing and their directories, flush,
+  rename into place. No `.antiq-restored` is written. A failure before the
+  rename removes the staging and the folders this run created. A
+  destination that exists and one below a file or symlink are refused
+  before anything is created, with the error kind `other`.
+- A crash before the rename leaves the staging folder next to the
+  destination. The repairs at the start of a run do not look there.
+- The archive is decompressed twice: once for the checks of the records
+  (the first of the three reads described under "Packaging"), which reads
+  it to its end and so checks its content checksum, then once to extract.
+  The second read checks every member as the extraction does, writes only
+  the selected ones and the directories above them, and stops after the
+  last selected member.
+- No room skips the version as for `fork`: exit 3, `extracted` false,
+  `skipped.reason` `no_space`.
+- On a pipe a run prints `Extracted <n> files of <piece> (version
+  <version>) to <path>` on stdout, with the version stamp. On a terminal it
+  shows a card named after the piece and its version, with the operations
+  `extracting` and `verifying` of `fork`, and leaves one finished line and
+  the summary `Extracted <n> files to <path>` (see "Progress cards"). The
+  repairs that were done and the warnings go to stderr as for `fork`.
+
+`--stdout` writes one file to stdout. The selection must be exactly one
+file; a selection of more is the error kind `other`, `` `--stdout` needs
+exactly one file, and <n> files are selected ``, exit 1, and nothing is
+written. A hard link writes the content of the file it links to.
+
+- No file of the version is written to disk.
+- The archive is decompressed twice, as for `--to`. The second read
+  writes the member's content to stdout as it comes and hashes it; a hash
+  or size that differs from the listing is the error kind `other` after the
+  bytes went out, exit 1.
+- Only the file's bytes go to stdout; warnings go to stderr.
+
+`--to` and `--stdout` together, neither of them, and `--json` with
+`--stdout` are usage errors.
 
 ### forget
 
@@ -2270,6 +2370,7 @@ error naming the key, exit 1.
 | `archive [<piece>] [-n]` | archives due pieces, or one piece now |
 | `unearth <piece> [--version <version>] [-n]` | brings a version back and removes it |
 | `fork <piece> [--version <version>] [--name <new path>] [-n]` | extracts a working copy of a version |
+| `extract <piece> [<glob>...] [--version <version>] [--from-literal <file>] [--null] (--to <dir> \| --stdout)` | copies chosen files of a version into a new directory, or one to stdout |
 | `forget <piece> (<version> \| --all-versions --force) [-n]` | deletes a version, or all of them |
 | `rebuild <piece> <version> [-n]` | repairs a damaged version |
 | `import <folder> [--as <path>] [--time <time>] [-n]` | packs a folder as a version |
@@ -2279,7 +2380,7 @@ error naming the key, exit 1.
 | `push [--init] [--force] [--take-over] [--if-reachable] [-n]` | mirrors the collection to the target |
 | `skill [<part>]`, `skill --install <dir>` | prints the agent skill, or installs it |
 
-(ADR 0023, ADR 0069, ADR 0070)
+(ADR 0023, ADR 0069, ADR 0070, ADR 0079)
 
 Every command takes `-C <path>` and `--json`. A flag a command does not
 take is a usage error. No command asks a question. (ADR 0020)
@@ -2305,7 +2406,7 @@ input is a search word, matched with the same fuzzy pattern `find` uses
 (smart case, smart normalization) against the candidates' paths in their
 escaped form, also when word and path differ only in Unicode composition.
 A command that deletes no stored version (`archive`, `pin`,
-`unpin`, `fork` and `rebuild`) acts on a search word that matches exactly one
+`unpin`, `fork`, `extract` and `rebuild`) acts on a search word that matches exactly one
 candidate. `unearth` and `forget` remove a version and act only on the path
 of a candidate; a search word that matches exactly one candidate is the
 error kind `inexact_reference`, which lists that candidate, and nothing is
@@ -2313,7 +2414,7 @@ done. (ADR 0065)
 No match is the error kind `unknown_reference`; several matches are
 `ambiguous_reference`, listing the candidates. All three exit 1. The
 candidates are the live pieces for `archive`, `pin` and `unpin`; the
-pieces of the store for `unearth`, `fork` and `rebuild`; the pieces of the
+pieces of the store for `unearth`, `fork`, `extract` and `rebuild`; the pieces of the
 store and the store folders that hold sidecars only for `forget`. The
 candidates of an ambiguous word come with the best fuzzy score of the word
 against their escaped paths first and by path among equal scores, the rule
@@ -2324,7 +2425,7 @@ On a pipe the error line is followed by one line `    candidate: <path>` per
 candidate, in the order and the escaped form of `error.candidates`. On a
 terminal the report is one group on stderr: the error block, a bold caption
 and a table, and the info "Nothing was <done>.". `<done>` is `archived`, `pinned`, `unpinned`, `unearthed`,
-`forked`, `deleted` or `rebuilt`, after the command. The error block takes
+`forked`, `extracted`, `deleted` or `rebuilt`, after the command. The error block takes
 its title and its "How to fix it" from the error (the message and the help
 of the diagnostic), and its "What antiq was doing" names
 the step "find the piece to <command>" (for a version, "find the version
@@ -2336,7 +2437,7 @@ terminal by the same info "Nothing was <done>.".
 
 - Several pieces match a word. The caption is "The N pieces that match
   `<word>`" and the "How to fix it" is "Name the piece by more of its
-  path.". For `unearth`, `fork`, `rebuild` and `forget` the table is the
+  path.". For `unearth`, `fork`, `extract`, `rebuild` and `forget` the table is the
   table of `antiq find --archived` with all versions of the candidate pieces,
   in which
   the letters the word matched are bold red. For `archive`, `pin` and
@@ -2543,7 +2644,7 @@ that stream without a panic, and the run ends with the exit code it would have h
 
 #### Progress cards
 
-A real run of `archive`, `push`, `unearth`, `fork`, `rebuild` or `import` on a rich stdout shows its
+A real run of `archive`, `push`, `unearth`, `fork`, `extract --to`, `rebuild` or `import` on a rich stdout shows its
 progress as cards (ADR 0064). A dry run, `--json` and a stdout that is not a
 terminal print the lines they print without cards. The warnings and notes
 of the run follow the result as always.
@@ -2553,11 +2654,11 @@ turns, the piece in bold and the operation, which ends in the column where
 the second line ends: `packing`,
 `verifying`, `storing` and `removing` for `archive`, `packing`, `verifying` and `storing` for `import`, `storing` and
 `removing` for `push`, `extracting`, `verifying` and `removing` for
-`unearth`, `extracting` and `verifying` for `fork`, `verifying` for `rebuild`. The second has a bar,
+`unearth`, `extracting` and `verifying` for `fork` and `extract`, `verifying` for `rebuild`. The second has a bar,
 the percentage and a count: `N/M files`, `N/M entries` for the removing of
 `archive`, and sizes such as `412 MB/1.2 GB` for the operations whose count
 is the content bytes of the piece: the `packing` and `verifying` of
-`archive` and `import`, the `extracting` and `verifying` of `unearth` and `fork` and the `verifying` of `rebuild`. A `push` has a card
+`archive` and `import`, the `extracting` and `verifying` of `unearth`, `fork` and `extract` and the `verifying` of `rebuild`. A `push` has a card
 of its own kind, described below. A count shows numbers only in units that match the card (content
 bytes, files, entries). The bar of `packing` follows the content bytes of
 the files among the bytes of the tar stream that the compressor has
@@ -2571,7 +2672,8 @@ the regular files as they are written, against the content bytes of the
 listing; a version without a listing has no total, so its `extracting` shows
 a moving bar and the bytes written. The bar of the `verifying` of an `unearth`
 or a `fork` follows the content bytes of the files compared with the
-listing, against the same total. The `rebuild`
+listing, against the same total. Those of an `extract` count only the
+selected files, against their content bytes. The `rebuild`
 reads the archive once, and the same read hashes the file and gives the
 members. Its `verifying` follows the content bytes of the members as the
 archive hands them out. The total of its bar is the content bytes of the
@@ -2586,11 +2688,11 @@ done.
 A piece that has finished leaves one line: a mark (`✔` green, `✖` red for a
 refused or unfinished piece, `⚠` yellow for a skipped one), the piece in
 bold, its size, its result and the time as `m:ss`. The result is `N files`
-for `archive`, `import`, `unearth` and `fork`, `listing rebuilt`, `checksum rebuilt`
+for `archive`, `import`, `unearth`, `fork` and `extract`, `listing rebuilt`, `checksum rebuilt`
 or `both files rebuilt` for `rebuild`, the non-zero ones of `N created`, `N updated`
 and `N deleted` for the pieces of a `push` on a terminal that does not move
 the cursor, and `refused`, `skipped` or `unfinished`. The
-line of an `unearth`, a `fork` or a `rebuild` has `version <local time>` after the
+line of an `unearth`, a `fork`, an `extract` or a `rebuild` has `version <local time>` after the
 piece, in the form `unearth` uses on a terminal. A `fork` or a `rebuild` of a
 version without a listing has no size. A refused, skipped or unfinished piece
 has its reasons under the line, indented by four columns and wrapped to the
@@ -2666,6 +2768,8 @@ mark is `✔` for exit code 0 and `✖` otherwise, and it ends with `took m:ss`:
   directory the command runs in, or `Skipped <piece>` with a `⚠`.
 - `fork`: `Forked to ./projects/recipe-api-copy`, the path of the copy from
   the directory the command runs in, or `Skipped <piece>` with a `⚠`.
+- `extract`: `Extracted 12 files to ./notes`, the path of the destination
+  from the directory the command runs in, or `Skipped <piece>` with a `⚠`.
 - `rebuild`: `Rebuilt the listing`, `Rebuilt the checksum file` or `Rebuilt
   the listing and the checksum file`. A refusal and a failure while the
   archive is read end without a finished line or a summary, and the error
@@ -2815,16 +2919,16 @@ and its parent is a directory when the plan is made. The run decides.
 
 | Kind | Exit | Raised when | Added keys |
 |------|------|-------------|------------|
-| `usage` | 2 | the command line does not parse, a `--pattern` of `init` is invalid, the `--name` of `fork` or the `--as` of `import` is not a path, the piece of `archive`, `pin`, `unpin`, `unearth`, `fork`, `forget` or `rebuild`, or the version of `unearth`, `fork`, `forget` or `rebuild`, is empty, the `--name` of `fork` is empty, the `--time` of `import` is not a time, a pattern of `grep` is not a valid regular expression, `find` or `grep` is given `--live` with `--archived`, `--init`, `--force` or `--take-over` is given with `--if-reachable`, `--take-over` is given with `--init` or `--force`, or `forget --all-versions` is given without `--force` | |
+| `usage` | 2 | the command line does not parse, a `--pattern` of `init` is invalid, the `--name` of `fork` or the `--as` of `import` is not a path, the piece of `archive`, `pin`, `unpin`, `unearth`, `fork`, `extract`, `forget` or `rebuild`, or the version of `unearth`, `fork`, `extract`, `forget` or `rebuild`, is empty, the `--name` of `fork` or the `--to` of `extract` is empty, a glob of `extract` is not valid, `extract` is given both or neither of `--to` and `--stdout`, `--json` with `--stdout`, or `--null` without `--from-literal`, the `--time` of `import` is not a time, a pattern of `grep` is not a valid regular expression, `find` or `grep` is given `--live` with `--archived`, `--init`, `--force` or `--take-over` is given with `--if-reachable`, `--take-over` is given with `--init` or `--force`, or `forget --all-versions` is given without `--force` | |
 | `not_a_collection` | 1 | a command runs outside a collection | |
 | `ambiguous_reference` | 1 | a piece reference matches several candidates | `candidates`: list of `{path}` |
 | `inexact_reference` | 1 | `unearth` or `forget` is given a search word that matches exactly one candidate | `candidates`: list of one `{path}` |
-| `unknown_reference` | 1 | a piece reference matches no candidate, or `unearth`, `fork` or `rebuild` is given a piece that holds only incomplete versions | |
+| `unknown_reference` | 1 | a piece reference matches no candidate, or `unearth`, `fork`, `extract` or `rebuild` is given a piece that holds only incomplete versions | |
 | `outside_collection` | 1 | a path given as a piece, `--as` or `--name` lies outside the collection | |
 | `lock_held` | 1 | another run holds the lock | `pid`, `started` (RFC 3339, whole seconds); neither while the holder has not written them yet |
 | `target_unreachable` | 4 | the target cannot be reached; the message is the reason | |
 | `no_target` | 1 | `push` runs without `[target] url` | |
-| `format_too_new` | 1 | `unearth`, `fork` or `rebuild` meets a listing of a newer format (see "Damage"), or `push` meets a marker with a higher `format` | |
+| `format_too_new` | 1 | `unearth`, `fork`, `extract` or `rebuild` meets a listing of a newer format (see "Damage"), or `push` meets a marker with a higher `format` | |
 | `other` | 1 | any other failure | |
 
 `--help` and the top-level `--version` print text and exit 0, also under `--json`. `--version` may add the warning about an older copy of the agent skill on stderr (see "skill").
@@ -3003,3 +3107,15 @@ lists one action `{"kind": "fork", "piece", "stamp", "version", "path",
 section "fork" says so, and `damage` (a list of texts) for a damaged
 version. Without room for the version the action has `skipped` as above and
 the exit status is 3.
+
+`extract --to` has `extracted` (false when the selection did not fit),
+`piece`, `stamp`, `version` (the time of the stamp in UTC, RFC 3339),
+`path` (the destination, absolute), `bytes` (the content bytes of the
+selected files), `files`, `repairs` (each as `{"kind": "repair", "repair":
+...}`), `warnings`, and, only when no room was found, `skipped` as
+`{"reason": "no_space", "needed", "available"}` in bytes. `files` lists the
+written files in byte order of their paths, each as `{"path", "size",
+"sha256"}` with the path below the destination; a hard link has the size
+and hash of the file it links to. The warnings about globs or literal
+paths that select nothing, skipped symlinks and hard links that brought
+their target along are warning objects in `warnings`.

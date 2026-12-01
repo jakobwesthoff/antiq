@@ -8,6 +8,8 @@ Accepted
 
 Amended by [69. Make find the command and keep list as its alias](0069-make-find-the-command-and-keep-list-as-its-alias.md)
 
+Amended by [79. Copy chosen files of a version out with extract](0079-copy-chosen-files-of-a-version-out-with-extract.md)
+
 ## Context
 
 The commands need names. They lean towards the theme of the name antiq

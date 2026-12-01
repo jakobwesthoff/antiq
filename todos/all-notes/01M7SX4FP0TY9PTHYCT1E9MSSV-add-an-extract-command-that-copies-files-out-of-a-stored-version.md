@@ -19,7 +19,8 @@ leaves the version as it is.
 
 ## Decisions
 
-All taken by the user on 2026-12-01, over five rounds. Where a later round
+All taken by the user on 2026-12-01, over six rounds; ADR 0078 and ADR
+0079 and the `extract` section of `docs/specs/spec-v1.md` record them. Where a later round
 replaced an earlier answer, only the result is listed.
 
 - No change to the store format (no zstd seekable frames, no member
@@ -52,12 +53,18 @@ replaced an earlier answer, only the result is listed.
   directories get their stored mode and modification time, as `fork`
   sets them. The archive's top folder is not written.
 - The destination must not exist; antiq creates it. One version per run.
-- Staging, verifying and moving into place work as for `unearth` and
-  `fork`: extract into `.antiq/tmp/extract/<n>/`, compare the tree with
-  the selected part of the listing (`compare_with_listing`), rename into
-  place. This makes `extract` a locked run with the repairs at its start,
-  and refuses a destination on another volume than `.antiq/tmp/`, as
-  `fork` does.
+- Verifying and moving into place work as for `unearth` and `fork`:
+  compare the tree with the selected part of the listing
+  (`compare_with_listing`), rename into place. The staging is a folder
+  `.antiq-extract-<n>` in the destination's parent instead of one in
+  `.antiq/tmp/`, so the rename stays on one volume: `place` and
+  `bring_back_to` in `src/commands/restore.rs` get the staging folder as a
+  parameter. Fork's same-volume refusal does not apply.
+- `--to` must lie outside the collection; inside it is refused, naming
+  `fork --name`.
+- Without any glob or literal path the whole version is selected.
+- Both modes are locked runs with the repairs at their start, `--stdout`
+  included.
 - The package is decompressed twice: the existing `scan` pass, which also
   checks the zstd checksum of the whole archive, then one extraction pass
   that stops after the last selected member.
@@ -132,20 +139,10 @@ only wanted a throwaway copy elsewhere.
 points of the three pieces, but the agent did not think of it. The
 ranking of `find` is a separate matter with a todo of its own.
 
-## Open questions
-
-These are settled while writing the ADR and the spec section:
-
-- The wording of the output on a terminal and on a pipe, the progress
-  card, and the error kinds.
-- Whether `.antiq-restored` or `.antiq-pin` in the selection is treated
-  as `fork` treats them.
-
 ## Done when
 
-- An ADR records the decisions above with their reasons, and amends ADR
-  0020 and ADR 0023.
-- `docs/specs/spec-v1.md` has an `extract` section.
+- The command works as the `extract` section of `docs/specs/spec-v1.md`
+  describes, reusing the code named in the reuse map.
 - The agent skill's passage on reading a file of a version and the hint
   under "I need X again" point to `grep` and `extract` instead of `zstd |
   tar`, and the README lists the command.
