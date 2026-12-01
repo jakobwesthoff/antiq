@@ -142,7 +142,12 @@ pub(crate) fn parse_rule_file(content: Vec<u8>) -> Result<Gitignore, RulesError>
     // Editors on some systems put a byte order mark in front of the first
     // rule, which would turn that rule into one that matches nothing.
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    compile(text.split('\n'))
+    // A file written with Windows line ends would leave a carriage return at
+    // the end of every rule, and a rule that ends in one matches nothing.
+    compile(
+        text.split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line)),
+    )
 }
 
 /// The rules of one kind while the entries of a piece are walked top down.
