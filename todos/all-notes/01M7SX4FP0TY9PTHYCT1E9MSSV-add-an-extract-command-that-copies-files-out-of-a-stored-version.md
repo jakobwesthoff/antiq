@@ -14,49 +14,68 @@ collection root, where it becomes a new live piece. People and agents fall
 back to unpacking the archive by hand (the agent skill even tells them to,
 `skills/antiq/SKILL.md`, "To read a file of a version"), without any
 checksum. `antiq extract` copies chosen files of one version into a new
-directory anywhere, or one file to stdout, checks each against the listing
-and leaves the version and the collection as they are.
+directory, or one file to stdout, checks them against the listing and
+leaves the version as it is.
 
 ## Decisions
 
-- 2026-12-01, user: stream the archive from its start up to the last
-  member needed. No change to the store format (no zstd seekable frames,
-  no member offsets in the listing) and no cache.
-- 2026-12-01, user: write nothing beyond the output, to spare the SSD.
-  Nothing is staged in `.antiq/tmp/`, also not for stdout or `--json`.
-- 2026-12-01, user: two modes. Into a directory: members chosen by paths
-  and globs, written in one pass. To stdout: exactly one file, selected
-  with a flag like tar's `-O`.
-- 2026-12-01, user: arguments are `<piece> [--version <stamp>]` as for
-  `fork`, followed by paths and globs matched against the path below the
-  piece. A directory path takes everything below it. One
-  `<piece>/<path>` argument was rejected: piece paths hold slashes too.
-- 2026-12-01, user: a literal list of paths comes from a file or stdin,
-  one per line, through an option such as `--from-literal <file>` (`-`
-  for stdin). A path found by `grep` may hold glob characters, and a long
-  list exceeds the argument limit of the shell. The intended use is
-  `grep` to find the paths, then `extract` with that list.
-- 2026-12-01, user: each file lands at its path below the piece inside the
-  destination (`docs/a.md` goes to `<dir>/docs/a.md`), as `fork` writes the
-  contents into its destination, so equal file names in different folders
-  never collide. The archive's top folder is not written.
-- 2026-12-01, user: the destination must not exist; antiq creates it. One
-  version per run.
-- 2026-12-01, user: each member is hashed as it is read and compared with
-  its SHA-256 line in the listing. On stdout the bytes go out as they
-  come, and a mismatch is an error on stderr with exit 1, as `zstd -dc`
-  does with a bad frame. In the directory mode each file is written under
-  a temporary name in its final folder and renamed after its hash
-  matches; a mismatch deletes it and fails the run.
-- 2026-12-01, user: `--json` in the directory mode prints piece, version
-  and each written path with size and SHA-256. The stdout mode refuses
-  `--json` as a usage error, which amends ADR 0020 for that mode.
-- 2026-12-01, user: no lock, as for `grep`, since the command writes
-  nothing inside the collection.
-- 2026-12-01, user: the name is `extract` (ADR 0023). `uncover` was
-  rejected as a near-synonym of `unearth`, the command that deletes the
-  version; `take` sounds as if the version were gone afterwards; `cat`
-  fits a stdout-only command.
+All taken by the user on 2026-12-01, over five rounds. Where a later round
+replaced an earlier answer, only the result is listed.
+
+- No change to the store format (no zstd seekable frames, no member
+  offsets in the listing) and no cache. The archive is read from its
+  start.
+- Reuse the existing code and generalize it where needed; no new code for
+  behaviour that only sounds nice. A choice that blocks reuse or adds much
+  code goes back to the user first.
+- Two modes. Into a directory: the selected members, written in one
+  extraction. To stdout: exactly one file.
+- Synopsis: `antiq extract <piece> [<glob>...] [--version <stamp>]
+  [--from-literal <file>] [--null] (--to <dir> | --stdout)`. `<piece>` and
+  `--version` as for `fork`; one `<piece>/<path>` argument was rejected, as
+  piece paths hold slashes too.
+- Globs are matched against the path below the piece; a directory path
+  takes everything below it. `--from-literal <file>` (`-` for stdin) reads
+  literal paths, one per line, or NUL-separated with `--null`. The intended
+  use is `grep` to find the paths, then `extract` with that list.
+- The selection is resolved against the listing before anything is
+  decompressed. Each pattern or literal path that selects nothing is a
+  warning naming it; when nothing at all is selected, the run fails with
+  exit 1 and creates nothing.
+- A selected symlink is skipped with a warning that names its target, as a
+  path inside the archive where it points there. A selected hard link
+  brings its target file along, both extracted as stored and linked, with
+  a warning naming the target.
+- Each file lands at its path below the piece inside the destination
+  (`docs/a.md` goes to `<dir>/docs/a.md`), as `fork` writes the contents
+  into its destination; the directories on the way come along. Files and
+  directories get their stored mode and modification time, as `fork`
+  sets them. The archive's top folder is not written.
+- The destination must not exist; antiq creates it. One version per run.
+- Staging, verifying and moving into place work as for `unearth` and
+  `fork`: extract into `.antiq/tmp/extract/<n>/`, compare the tree with
+  the selected part of the listing (`compare_with_listing`), rename into
+  place. This makes `extract` a locked run with the repairs at its start,
+  and refuses a destination on another volume than `.antiq/tmp/`, as
+  `fork` does.
+- The package is decompressed twice: the existing `scan` pass, which also
+  checks the zstd checksum of the whole archive, then one extraction pass
+  that stops after the last selected member.
+- The stdout mode hashes the member with `HashingReader` while it writes
+  it out and compares with its SHA-256 line in the listing. A mismatch is
+  an error on stderr with exit 1, after the bytes went out, as `zstd -dc`
+  does with a bad frame.
+- A version without a usable listing is refused, naming `fork` and
+  `rebuild`, as `unearth` refuses it (`choose_version`). A version of a
+  newer format and one with two files in a slot are refused too.
+- `--json` in the directory mode prints piece, version and each written
+  path with size and SHA-256. The stdout mode refuses `--json` as a usage
+  error, which amends ADR 0020 for that mode.
+- No `-n`.
+- The name is `extract` (ADR 0023). `uncover` was rejected as a
+  near-synonym of `unearth`, the command that deletes the version; `take`
+  sounds as if the version were gone afterwards; `cat` fits a stdout-only
+  command.
 
 ## Findings
 
@@ -71,6 +90,16 @@ and leaves the version and the collection as they are.
   cannot use it. The listing's checksum line per file (see "Listing
   format" in `docs/specs/spec-v1.md`) checks exactly the bytes handed
   out, and the listing carries its own zstd content checksum.
+- Reuse map, read in the code on 2026-12-01: `choose_version` and
+  `check_destination_names` in `src/commands/restore.rs`,
+  `TargetRules::probe` in `src/archive/names.rs`, `scan` and `Extraction`
+  in `src/archive/extract.rs` (the extraction needs a filter so unselected
+  members are checked but not written), `compare_with_listing` in
+  `src/archive/verify.rs`, which takes any slice of the listing, and the
+  `glob` crate as for piece patterns. `scan` exists because the `tar`
+  crate reads every long-name and pax record whole into memory; it refuses
+  records above 64 KiB in raw mode first.
+
 ## Observed use (2026-12-01)
 
 An agent session working in a folder outside the collection needed the
@@ -105,31 +134,20 @@ ranking of `find` is a separate matter with a todo of its own.
 
 ## Open questions
 
-These can be settled while writing the ADR and the spec section:
+These are settled while writing the ADR and the spec section:
 
-- The exact option names: the stdout flag, `--to <dir>` or a positional
-  destination, and the literal list (`--from-literal`), with or without
-  `-0` for NUL-separated paths.
-- What a selected symlink or hard link becomes in the directory mode
-  (symlinks as they are, ADR 0027; a hard link to a target that is also
-  selected as a link, otherwise as a copy) and on stdout (a symlink
-  refused, a hard link read through its target).
-- Whether a path or glob that selects nothing is an error, a warning, or
-  only an error when nothing at all is selected.
-- How a damaged version (no listing: read with a warning as `fork` does),
-  a version of a newer format and a doubled slot (refused as for `fork`)
-  are treated.
-- Whether the member names are checked against the destination volume
-  before writing (ADR 0054), and whether `-n` (ADR 0046) applies to a
-  command that writes outside the collection only.
+- The wording of the output on a terminal and on a pipe, the progress
+  card, and the error kinds.
+- Whether `.antiq-restored` or `.antiq-pin` in the selection is treated
+  as `fork` treats them.
 
 ## Done when
 
-- An ADR records the decisions above with their reasons, and ADR 0020 and
-  ADR 0023 are amended by it.
+- An ADR records the decisions above with their reasons, and amends ADR
+  0020 and ADR 0023.
 - `docs/specs/spec-v1.md` has an `extract` section.
 - The agent skill's passage on reading a file of a version and the hint
   under "I need X again" point to `grep` and `extract` instead of `zstd |
   tar`, and the README lists the command.
-- `tests/extract.rs` covers both modes, the hash check and the refusals;
-  a scenario covers `grep` followed by `extract` with a literal list.
+- `tests/extract.rs` covers both modes, the checks and the refusals; a
+  scenario covers `grep` followed by `extract` with a literal list.
