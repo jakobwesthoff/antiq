@@ -36,7 +36,10 @@ use std::path::{Path, PathBuf};
     version,
     about,
     disable_help_subcommand = true,
-    styles = console::theme::clap_styles()
+    styles = console::theme::clap_styles(),
+    // The help wraps to the terminal, but at most to the 100 columns all
+    // console output is laid out for (ADR 0056).
+    max_term_width = 100
 )]
 pub struct Cli {
     /// Run as if started in this directory
@@ -159,10 +162,13 @@ pub struct ForkArgs {
 
 #[derive(Debug, Args)]
 #[command(group(clap::ArgGroup::new("output").required(true).args(["to", "stdout"])))]
+// clap puts a required group in front of the positionals; the piece and the
+// globs read first, as the command is written.
+#[command(override_usage = "antiq extract [OPTIONS] <PIECE> [GLOBS]... <--to <DIR>|--stdout>")]
 pub struct ExtractArgs {
     /// Path or search word of the piece
     pub piece: OsString,
-    /// Gitignore lines below the piece that select the files; all files without any
+    /// Gitignore lines that select files below the piece; none selects every file
     pub globs: Vec<String>,
     /// Version to extract from
     #[arg(long, value_name = "VERSION")]

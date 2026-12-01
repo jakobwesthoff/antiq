@@ -53,6 +53,46 @@ fn help_describes_find_as_finding_and_listing() {
     );
 }
 
+#[test]
+fn the_help_of_extract_says_in_full_what_no_glob_selects() {
+    let run = Antiq::new().args(["extract", "--help"]).run();
+    assert_eq!(run.code(), 0, "stderr: {}", run.stderr);
+    let line =
+        "  [GLOBS]...  Gitignore lines that select files below the piece; none selects every file";
+    assert!(
+        run.stdout.lines().any(|candidate| candidate == line),
+        "full help:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn no_help_line_is_wider_than_the_100_columns_of_the_console() {
+    let mut runs = vec![Antiq::new().arg("--help").run()];
+    for name in COMMANDS {
+        runs.push(Antiq::new().args([name, "--help"]).run());
+    }
+    for run in runs {
+        assert_eq!(run.code(), 0, "stderr: {}", run.stderr);
+        for line in run.stdout.lines() {
+            assert!(
+                line.chars().count() <= 100,
+                "{} columns: {line:?}",
+                line.chars().count()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_usage_of_extract_names_the_piece_and_the_globs_first() {
+    let (_, usage) = command_help("extract");
+    assert_eq!(
+        usage,
+        "Usage: antiq extract [OPTIONS] <PIECE> [GLOBS]... <--to <DIR>|--stdout>"
+    );
+}
+
 /// The first line and the usage line of `antiq <name> --help`.
 fn command_help(name: &str) -> (String, String) {
     let run = Antiq::new().args([name, "--help"]).run();
