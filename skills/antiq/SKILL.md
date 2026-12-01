@@ -263,9 +263,11 @@ paths first with `grep --archived --json`, such as `antiq grep
   path below the piece. The globs are gitignore lines: `*.md` matches at
   any depth, `docs/` every folder named `docs`. Without a glob the whole
   version is copied. `files` in the result lists what was written.
-- `--from-literal <file>` (`-` for stdin) takes the paths `grep --json`
-  printed, one per line, as they are; a glob would read `[` or `*` in a
-  name as a pattern. Add `--null` for NUL-separated paths.
+- `--from-literal <file> --escaped` (`-` for stdin) takes the paths
+  `grep --json` printed, one per line, as they are; a glob would read `[`
+  or `*` in a name as a pattern. Always pass `--escaped` with paths from
+  JSON output, which writes a `%` in a name as `%25`; without it each
+  line is the plain path. Add `--null` for NUL-separated paths.
 
 Every file is checked against the listing. A version without a listing
 that reads is refused. Do not unpack an archive by hand. Use `fork` only

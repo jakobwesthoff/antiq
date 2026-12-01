@@ -1266,7 +1266,7 @@ is extracted with a warning` for a damaged version.
 ### extract
 
 `extract <piece> [<glob>...] [--version <version>] [--from-literal <file>]
-[--null] (--to <dir> | --stdout)` copies chosen files of a version into a
+[--null] [--escaped] (--to <dir> | --stdout)` copies chosen files of a version into a
 new directory outside the collection, or one file to stdout. The version
 stays. Both modes are locked runs with the repairs at their start.
 (ADR 0079)
@@ -1285,13 +1285,15 @@ stays. Both modes are locked runs with the repairs at their start.
   glob that is not valid is a usage error.
 - `--from-literal <file>` reads paths below the piece from `<file>`, or
   from stdin for `-`: one path per line, a final newline optional, or
-  separated by NUL bytes with `--null`. Each is a literal path in the
-  escaped form that `--json` output uses (see "Selection"), as `grep
-  --json` prints it, compared with the paths of the listing by its bytes;
-  one that names a directory selects everything below it, and one that is
-  no path of that form selects nothing. An empty line or entry is skipped. A file
-  that cannot be read fails the run with the error kind `other`. `--null`
-  without `--from-literal` is a usage error.
+  separated by NUL bytes with `--null`. Each is a literal path, its bytes
+  compared with the paths of the listing as they are, so `notes/50%.md`
+  names the file `50%.md`. With `--escaped` each is read in the escaped
+  form that `--json` output uses (see "Selection"), as `grep --json`
+  prints it, so the same file is `notes/50%25.md`. A literal path that
+  names a directory selects everything below it, and one that is no path
+  selects nothing. An empty line or entry is skipped. A file that cannot
+  be read fails the run with the error kind `other`. `--null` or
+  `--escaped` without `--from-literal` is a usage error.
 - The selection is the union of what the globs and the literal paths
   select among the `file` and `hard` entries of the listing, resolved
   against the listing before the archive is read. Without any glob or
@@ -2375,7 +2377,7 @@ error naming the key, exit 1.
 | `archive [<piece>] [-n]` | archives due pieces, or one piece now |
 | `unearth <piece> [--version <version>] [-n]` | brings a version back and removes it |
 | `fork <piece> [--version <version>] [--name <new path>] [-n]` | extracts a working copy of a version |
-| `extract <piece> [<glob>...] [--version <version>] [--from-literal <file>] [--null] (--to <dir> \| --stdout)` | copies chosen files of a version into a new directory, or one to stdout |
+| `extract <piece> [<glob>...] [--version <version>] [--from-literal <file>] [--null] [--escaped] (--to <dir> \| --stdout)` | copies chosen files of a version into a new directory, or one to stdout |
 | `forget <piece> (<version> \| --all-versions --force) [-n]` | deletes a version, or all of them |
 | `rebuild <piece> <version> [-n]` | repairs a damaged version |
 | `import <folder> [--as <path>] [--time <time>] [-n]` | packs a folder as a version |
@@ -2924,7 +2926,7 @@ and its parent is a directory when the plan is made. The run decides.
 
 | Kind | Exit | Raised when | Added keys |
 |------|------|-------------|------------|
-| `usage` | 2 | the command line does not parse, a `--pattern` of `init` is invalid, the `--name` of `fork` or the `--as` of `import` is not a path, the piece of `archive`, `pin`, `unpin`, `unearth`, `fork`, `extract`, `forget` or `rebuild`, or the version of `unearth`, `fork`, `extract`, `forget` or `rebuild`, is empty, the `--name` of `fork` or the `--to` of `extract` is empty, a glob of `extract` is not valid, `extract` is given both or neither of `--to` and `--stdout`, `--json` with `--stdout`, or `--null` without `--from-literal`, the `--time` of `import` is not a time, a pattern of `grep` is not a valid regular expression, `find` or `grep` is given `--live` with `--archived`, `--init`, `--force` or `--take-over` is given with `--if-reachable`, `--take-over` is given with `--init` or `--force`, or `forget --all-versions` is given without `--force` | |
+| `usage` | 2 | the command line does not parse, a `--pattern` of `init` is invalid, the `--name` of `fork` or the `--as` of `import` is not a path, the piece of `archive`, `pin`, `unpin`, `unearth`, `fork`, `extract`, `forget` or `rebuild`, or the version of `unearth`, `fork`, `extract`, `forget` or `rebuild`, is empty, the `--name` of `fork` or the `--to` of `extract` is empty, a glob of `extract` is not valid, `extract` is given both or neither of `--to` and `--stdout`, `--json` with `--stdout`, or `--null` or `--escaped` without `--from-literal`, the `--time` of `import` is not a time, a pattern of `grep` is not a valid regular expression, `find` or `grep` is given `--live` with `--archived`, `--init`, `--force` or `--take-over` is given with `--if-reachable`, `--take-over` is given with `--init` or `--force`, or `forget --all-versions` is given without `--force` | |
 | `not_a_collection` | 1 | a command runs outside a collection | |
 | `ambiguous_reference` | 1 | a piece reference matches several candidates | `candidates`: list of `{path}` |
 | `inexact_reference` | 1 | `unearth` or `forget` is given a search word that matches exactly one candidate | `candidates`: list of one `{path}` |

@@ -321,8 +321,9 @@ antiq extract scanner src/main.rs --stdout
 
 The globs are gitignore lines, so `*.md` matches at any depth. Without a
 glob the whole version is copied. `--stdout` writes one file to stdout.
-`--from-literal <file>` takes a list of exact paths, one per line, such
-as the ones `grep --archived --json` prints.
+`--from-literal <file>` takes a list of exact paths, one per line, as
+you would write them; add `--escaped` for paths in the form `grep
+--archived --json` prints, which writes a `%` in a name as `%25`.
 
 ### Deleting versions
 

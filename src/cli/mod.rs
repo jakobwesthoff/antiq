@@ -173,6 +173,9 @@ pub struct ExtractArgs {
     /// The literal paths are separated by NUL bytes
     #[arg(long, requires = "from_literal")]
     pub null: bool,
+    /// The literal paths are in the escaped form `grep --json` prints
+    #[arg(long, requires = "from_literal")]
+    pub escaped: bool,
     /// New folder outside the collection to copy the files into
     #[arg(long, value_name = "DIR")]
     pub to: Option<OsString>,

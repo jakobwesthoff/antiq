@@ -138,11 +138,20 @@ pub struct ExtractRequest {
     pub piece: OsString,
     pub version: Option<String>,
     pub globs: Vec<String>,
-    /// The text of `--from-literal`, already read.
-    pub literals: Option<Vec<u8>>,
-    /// The literal paths are separated by NUL instead of newlines.
-    pub null: bool,
+    pub literals: Option<Literals>,
     pub mode: Mode,
+}
+
+/// The list of literal paths `--from-literal` gives.
+#[derive(Debug, Clone)]
+pub struct Literals {
+    /// The text of the list, already read.
+    pub text: Vec<u8>,
+    /// The paths are separated by NUL instead of newlines.
+    pub null: bool,
+    /// The paths are in the escaped form of the JSON output, as `grep
+    /// --json` prints them, instead of the bytes of the path.
+    pub escaped: bool,
 }
 
 /// One file `--to` wrote.
@@ -226,7 +235,7 @@ struct Patterns {
 impl Patterns {
     /// Compiles the globs, each on its own so that a glob that selects
     /// nothing can be named, and splits the literal list.
-    fn new(globs: &[String], literals: Option<&[u8]>, null: bool) -> Result<Self, ExtractError> {
+    fn new(globs: &[String], literals: Option<&Literals>) -> Result<Self, ExtractError> {
         let mut compiled = Vec::new();
         for glob in globs {
             let matcher = rules::compile(std::iter::once(glob.as_str())).map_err(|error| {
@@ -234,20 +243,17 @@ impl Patterns {
             })?;
             compiled.push((glob.clone(), matcher));
         }
-        let separator = if null { b'\0' } else { b'\n' };
-        let literals = literals
-            .unwrap_or_default()
-            .split(|byte| *byte == separator)
-            .filter(|line| !line.is_empty())
-            .map(|line| {
-                let text = String::from_utf8_lossy(line).into_owned();
-                // The paths come in the escaped form of the JSON output,
-                // which `grep --json` prints; a line that is no path of
-                // that form selects nothing.
-                let path = RelPath::parse(&text).ok().filter(|path| !path.is_root());
-                (text, path)
-            })
-            .collect();
+        let literals = match literals {
+            None => Vec::new(),
+            Some(list) => {
+                let separator = if list.null { b'\0' } else { b'\n' };
+                list.text
+                    .split(|byte| *byte == separator)
+                    .filter(|line| !line.is_empty())
+                    .map(|line| literal(line, list.escaped))
+                    .collect()
+            }
+        };
         Ok(Patterns {
             globs: compiled,
             literals,
@@ -256,6 +262,23 @@ impl Patterns {
 
     fn is_empty(&self) -> bool {
         self.globs.is_empty() && self.literals.is_empty()
+    }
+}
+
+/// One line of the literal list: the text a warning names it by, and the
+/// path it gives, if it is one. A line that is no path selects nothing.
+fn literal(line: &[u8], escaped: bool) -> (String, Option<RelPath>) {
+    if escaped {
+        let text = String::from_utf8_lossy(line).into_owned();
+        match RelPath::parse(&text) {
+            Ok(path) if !path.is_root() => (path.to_string(), Some(path)),
+            _ => (Shown(line).to_string(), None),
+        }
+    } else {
+        let path = RelPath::from_bytes(line.to_vec())
+            .ok()
+            .filter(|path| !path.is_root());
+        (Shown(line).to_string(), path)
     }
 }
 
@@ -342,17 +365,18 @@ fn select(entries: &[ListingEntry], patterns: &Patterns, version: &str, piece: &
         }
         chosen.push(entry.clone());
     }
+    // A literal already carries the text it is shown by; a glob is shown
+    // here, like every name from the user.
     let given = patterns
         .globs
         .iter()
-        .map(|(text, _)| text)
-        .chain(patterns.literals.iter().map(|(text, _)| text));
+        .map(|(text, _)| Shown(text).to_string())
+        .chain(patterns.literals.iter().map(|(text, _)| text.clone()));
     let mut misses = Vec::new();
     for (text, found) in given.zip(&hit) {
         if !found {
             misses.push(Warning::new(format!(
-                "`{}` selects nothing in version {version} of {piece}",
-                Shown(text)
+                "`{text}` selects nothing in version {version} of {piece}"
             )));
         }
     }
@@ -443,7 +467,7 @@ pub fn extract_to(
             "the folder of `--to` is empty".to_string(),
         ));
     }
-    let patterns = Patterns::new(&request.globs, request.literals.as_deref(), request.null)?;
+    let patterns = Patterns::new(&request.globs, request.literals.as_ref())?;
     let guard = start(collection, clock)?;
     let (places, chosen) = choose(collection, request, zone)?;
     let places = places.places();
@@ -538,7 +562,7 @@ pub fn extract_to_stdout(
     zone: &TimeZone,
     out: &mut dyn Write,
 ) -> Result<StdoutReport, ExtractError> {
-    let patterns = Patterns::new(&request.globs, request.literals.as_deref(), request.null)?;
+    let patterns = Patterns::new(&request.globs, request.literals.as_ref())?;
     let guard = start(collection, clock)?;
     let (places, chosen) = choose(collection, request, zone)?;
     let places = places.places();
@@ -890,8 +914,22 @@ mod tests {
     }
 
     fn chosen(globs: &[&str], literals: &str, null: bool) -> (Vec<String>, Vec<String>) {
+        chosen_from(globs, literals, null, false)
+    }
+
+    fn chosen_from(
+        globs: &[&str],
+        literals: &str,
+        null: bool,
+        escaped: bool,
+    ) -> (Vec<String>, Vec<String>) {
         let globs: Vec<String> = globs.iter().map(ToString::to_string).collect();
-        let patterns = Patterns::new(&globs, Some(literals.as_bytes()), null).expect("compiles");
+        let list = Literals {
+            text: literals.as_bytes().to_vec(),
+            null,
+            escaped,
+        };
+        let patterns = Patterns::new(&globs, Some(&list)).expect("compiles");
         let selection = select(&listing(), &patterns, "V", "P");
         (
             selection
@@ -937,6 +975,41 @@ mod tests {
     fn a_literal_path_selects_itself_or_what_lies_below_it() {
         let (paths, _) = chosen(&[], "src/main.rs\nsrc/docs\n", false);
         assert_eq!(paths, ["src/docs/c.md", "src/main.rs"]);
+    }
+
+    #[test]
+    fn a_literal_path_is_taken_as_its_bytes() {
+        let mut entries = listing();
+        // The fixture spells paths in the escaped form.
+        entries.push(entry("notes/50%25.md", ListingType::File));
+        let list = Literals {
+            text: b"notes/50%.md".to_vec(),
+            null: false,
+            escaped: false,
+        };
+        let patterns = Patterns::new(&[], Some(&list)).expect("compiles");
+        let selection = select(&entries, &patterns, "V", "P");
+        assert_eq!(selection.chosen.len(), 1);
+        assert!(selection.warnings.is_empty(), "{:?}", selection.warnings);
+    }
+
+    #[test]
+    fn with_escaped_a_literal_path_is_read_in_the_escaped_form_of_json() {
+        let mut entries = listing();
+        // The fixture spells paths in the escaped form.
+        entries.push(entry("notes/50%25.md", ListingType::File));
+        for (text, found) in [("notes/50%25.md", true), ("notes/50%.md", false)] {
+            let list = Literals {
+                text: text.as_bytes().to_vec(),
+                null: false,
+                escaped: true,
+            };
+            let patterns = Patterns::new(&[], Some(&list)).expect("compiles");
+            let selection = select(&entries, &patterns, "V", "P");
+            assert_eq!(selection.chosen.len() == 1, found, "{text}");
+        }
+        let (_, warnings) = chosen_from(&[], "none%25.md", false, true);
+        assert_eq!(warnings, ["`none%25.md` selects nothing in version V of P"]);
     }
 
     #[test]
@@ -995,7 +1068,7 @@ mod tests {
     #[test]
     fn a_hard_link_brings_its_target_along_with_a_warning() {
         let globs = vec!["same.md".to_string()];
-        let patterns = Patterns::new(&globs, None, false).expect("compiles");
+        let patterns = Patterns::new(&globs, None).expect("compiles");
         let mut selection = select(&listing(), &patterns, "V", "P");
         with_link_targets(&mut selection, &listing());
         let paths: Vec<String> = selection
@@ -1028,7 +1101,7 @@ mod tests {
 
     #[test]
     fn an_invalid_glob_is_a_usage_error() {
-        let error = Patterns::new(&["bad\\".to_string()], None, false)
+        let error = Patterns::new(&["bad\\".to_string()], None)
             .err()
             .expect("the glob is refused");
         assert_eq!(error.kind(), ErrorKind::Usage);

@@ -26,13 +26,15 @@ piece. The agent skill told agents to unpack the archive by hand with
 file to stdout. The version stays.
 
 - **Selection.** `antiq extract <piece> [<glob>...] [--version <version>]
-  [--from-literal <file>] [--null] (--to <dir> | --stdout)`. The piece and
-  the version are named as for `fork`. Each glob is a gitignore line
-  anchored at the piece's top, as the `ignore` lines of the config are.
-  `--from-literal` reads literal paths below the piece, one per line, or
-  NUL-separated with `--null`, from a file or from stdin for `-`. A path
-  can hold characters that a glob reads as patterns, and the paths `grep`
-  finds can be passed on as they are.
+  [--from-literal <file>] [--null] [--escaped] (--to <dir> | --stdout)`.
+  The piece and the version are named as for `fork`. Each glob is a
+  gitignore line anchored at the piece's top, as the `ignore` lines of the
+  config are. `--from-literal` reads literal paths below the piece, one per
+  line, or NUL-separated with `--null`, from a file or from stdin for `-`.
+  A path can hold characters that a glob reads as patterns. The paths are
+  read as written, the way a person writes a path by hand. `--escaped`
+  reads them in the escaped form of the JSON output instead, so the paths
+  `grep --json` finds can be passed on as they are.
 - **Against the listing.** The selection is resolved against the
   listing before the archive is read. A glob or literal path that selects
   nothing is a warning. A run that selects nothing fails and creates

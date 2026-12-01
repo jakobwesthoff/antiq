@@ -15,7 +15,7 @@ use crate::cli::{Context, ExtractArgs};
 use antiq::clock::SystemClock;
 use antiq::collection::Collection;
 use antiq::commands::extract::{
-    ExtractError, ExtractReport, ExtractRequest, Mode, extract_to, extract_to_stdout,
+    ExtractError, ExtractReport, ExtractRequest, Literals, Mode, extract_to, extract_to_stdout,
 };
 use antiq::report::CommandReport;
 use antiq::shown::{Shown, escape_controls};
@@ -35,7 +35,11 @@ pub fn run(ctx: &Context, args: &ExtractArgs, out: &mut Output) -> anyhow::Resul
     }
     let literals = match &args.from_literal {
         None => None,
-        Some(path) => Some(read_literals(&ctx.start, path).context("read the list of paths")?),
+        Some(path) => Some(Literals {
+            text: read_literals(&ctx.start, path).context("read the list of paths")?,
+            null: args.null,
+            escaped: args.escaped,
+        }),
     };
     let collection = Collection::find(&ctx.start)
         .map_err(antiq::Error::from)
@@ -46,7 +50,6 @@ pub fn run(ctx: &Context, args: &ExtractArgs, out: &mut Output) -> anyhow::Resul
         version: args.version.clone(),
         globs: args.globs.clone(),
         literals,
-        null: args.null,
         mode: match &args.to {
             Some(to) => Mode::To(to.clone()),
             None => Mode::Stdout,

@@ -189,6 +189,36 @@ fn a_literal_list_takes_names_with_glob_characters_as_they_are() {
 }
 
 #[test]
+fn a_literal_list_is_read_as_written_or_with_escaped_as_json_spells_it() {
+    let world = world(Mode::Text, |builder| {
+        builder.version("projects/notes", NEW, &[("50%.md", "half\n")]);
+    });
+    for (line, flags, out) in [
+        ("50%.md", &[][..], "plain"),
+        ("50%25.md", &["--escaped"][..], "escaped"),
+    ] {
+        let outside = Outside::new();
+        let list = outside.path("list.txt");
+        fs::write(&list, line).expect("writes");
+        let to = outside.text(out);
+        let mut args = vec![
+            "extract",
+            "projects/notes",
+            "--from-literal",
+            list.to_str().expect("UTF-8"),
+            "--to",
+            &to,
+        ];
+        args.extend_from_slice(flags);
+        world.run(&args).expect_code(0);
+        assert_eq!(
+            fs::read_to_string(outside.path(&format!("{out}/50%.md"))).expect("reads"),
+            "half\n"
+        );
+    }
+}
+
+#[test]
 fn a_search_word_that_matches_one_piece_is_acted_on() {
     let world = world(Mode::Text, notes);
     let outside = Outside::new();
@@ -363,5 +393,8 @@ fn neither_or_both_of_to_and_stdout_are_usage_errors() {
         .expect_code(2);
     world
         .run(&["extract", "projects/notes", "--null", "--stdout"])
+        .expect_code(2);
+    world
+        .run(&["extract", "projects/notes", "--escaped", "--stdout"])
         .expect_code(2);
 }

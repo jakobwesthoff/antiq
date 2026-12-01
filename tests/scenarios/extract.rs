@@ -86,6 +86,7 @@ fn the_paths_grep_finds_are_extracted_as_a_literal_list() {
             STAMP,
             "--from-literal",
             list.to_str().expect("UTF-8"),
+            "--escaped",
             "--to",
             to.to_str().expect("UTF-8"),
         ]);
